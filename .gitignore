@@ -1,0 +1,33 @@
+# Ignore dependencies, build output, and editor files
+node_modules/
+dist/
+build/
+coverage/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Generated CAD and job output
+output/
+outputs/
+*.stl
+*.step
+*.stp
+*.obj
+*.glb
+*.gltf
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

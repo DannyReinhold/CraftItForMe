@@ -1,0 +1,23 @@
+# CraftScript 0.1 proposal example; not yet executed by an implementation.
+craftscript 0.1
+
+param width = 80 mm
+param depth = 60 mm
+param thickness = 6 mm
+param hole_diameter = 8 mm
+
+part mounting_bracket {
+    let base = box(size: (width, depth, thickness))
+
+    let hole = cylinder(
+        radius: hole_diameter / 2,
+        height: thickness * 3
+    )
+    let corner_hole = translate(
+        shape: hole,
+        by: (width / 2 - 10 mm, depth / 2 - 10 mm, 0 mm)
+    )
+
+    let drilled = subtract(base: base, tools: [corner_hole])
+    output drilled
+}

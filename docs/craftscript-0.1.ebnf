@@ -1,0 +1,57 @@
+; CraftScript 0.1 ? simplified EBNF proposal
+; This grammar is descriptive, not an implemented parser specification.
+; NEWLINE is significant at bracket depth zero and inside part braces.
+; Newlines inside () and [] are ignored. Empty lines and comments are ignored.
+
+document       = header , { global_decl } , part_decl , EOF ;
+header         = "craftscript" , version , NEWLINE ;
+version        = "0.1" ;
+
+global_decl    = param_decl , NEWLINE ;
+part_decl      = "part" , IDENT , "{" , { part_item } , "}" , [NEWLINE] ;
+part_item      = param_decl , NEWLINE
+               | let_decl , NEWLINE
+               | output_decl , NEWLINE ;
+
+param_decl     = "param" , IDENT , "=" , expression ;
+let_decl       = "let" , IDENT , "=" , expression ;
+output_decl    = "output" , IDENT ;
+
+expression     = sum ;
+sum            = product , { ("+" | "-") , product } ;
+product        = unary , { ("*" | "/") , unary } ;
+unary          = [("+" | "-")] , primary ;
+primary        = number [unit]
+               | IDENT
+               | vector
+               | list
+               | call
+               | "(" , expression , ")" ;
+
+vector         = "(" , expression , "," , expression , "," , expression , ")" ;
+list           = "[" , [expression , {"," , expression}] , "]" ;
+call           = IDENT , "(" , [argument , {"," , argument}] , ")" ;
+argument       = [IDENT , ":"] , expression ;
+
+number         = digit , {digit} , ["." , digit , {digit}] ,
+                 [("e" | "E") , ["+" | "-"] , digit , {digit}] ;
+unit           = "mm" | "cm" | "m" | "in" | "deg" | "rad" ;
+IDENT          = letter , {letter | digit | "_"} ;
+digit          = "0" | "1" | "2" | "3" | "4" | "5"
+               | "6" | "7" | "8" | "9" ;
+letter         = "A" | "B" | "C" | "D" | "E" | "F" | "G"
+               | "H" | "I" | "J" | "K" | "L" | "M" | "N"
+               | "O" | "P" | "Q" | "R" | "S" | "T" | "U"
+               | "V" | "W" | "X" | "Y" | "Z"
+               | "a" | "b" | "c" | "d" | "e" | "f" | "g"
+               | "h" | "i" | "j" | "k" | "l" | "m" | "n"
+               | "o" | "p" | "q" | "r" | "s" | "t" | "u"
+               | "v" | "w" | "x" | "y" | "z" | "_" ;
+
+; Semantic constraints that cannot be expressed by this EBNF include:
+; - exactly one part and exactly one output statement, which is last;
+; - unique, previously declared identifiers;
+; - named arguments for core built-ins;
+; - dimensional and list-element type checking;
+; - positive primitive dimensions and nonzero rotation axes.
+
