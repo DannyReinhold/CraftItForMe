@@ -176,3 +176,8 @@ STEP/STL exports receive a JSON sidecar containing document/component identity, 
 Tests are grouped into `tests/service`, `tests/geometry`, `tests/ui_model`, `tests/mcp`, and `tests/end_to_end`, with shared fixtures in `tests/conftest.py` and markers in `pytest.ini`. The suites cover persistence/recovery, representative CAD geometry, typed parameter variation, unsupported features, desktop controller behavior without a display, MCP contracts, and complete local workflows. Native VTK rendering is separately marked `viewer` and skipped when no display is available.
 
 `scripts/validate_all.py` runs the headless pytest suite followed by Markdown-link, example, assembly, and semantic checks in a temporary workspace. CI installs `requirements-dev.txt` on Python 3.11 for Ubuntu and Windows. The `viewer` marker can be enabled locally with `CRAFTITFORME_RUN_VIEWER=1`. Dependency pins describe the tested reference environment, not a guarantee of identical geometry or exported bytes on every platform.
+
+
+## 11. Preview camera controls
+
+The preview uses an incremental Z-up orbit camera. Left dragging orbits, right/middle dragging pans in screen space, and the mouse wheel zooms multiplicatively. Arrow keys orbit, `+`/`-` zoom, `F` fits the current bounds, `R` restores the default isometric view, and the toolbar provides Front, Top, Right, ISO, Fit, and Reset commands. Mouse events are coalesced into bounded redraws, and updating an existing mesh preserves the current camera orientation instead of resetting it. Native VTK integration tests cover these camera transitions when a display is available.

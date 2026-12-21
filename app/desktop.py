@@ -303,20 +303,35 @@ class DesktopApp:
         if not hasattr(self, "mesh_viewer") or self.mesh_viewer.winfo_exists() == 0:
             window = tk.Toplevel(self.root)
             window.title(f"3D Preview: {result['component']}")
-            window.geometry("760x600")
-            toolbar = ttk.Frame(window)
-            toolbar.pack(fill="x", pady=4)
-            ttk.Button(toolbar, text="Reset view", command=self.reset_view).pack(side="left", padx=4)
-            ttk.Label(toolbar, text="Drag: rotate | Wheel: zoom | Right/middle drag: pan").pack(side="left", padx=8)
+            window.geometry("960x720")
+            window.minsize(520, 360)
+            toolbar = ttk.Frame(window, padding=4)
+            toolbar.pack(fill="x")
             self.mesh_viewer = MeshViewer3D(window)
             self.mesh_viewer.pack(fill="both", expand=True)
+            for label, command in [
+                ("Front", lambda: self.mesh_viewer.set_view("front")),
+                ("Top", lambda: self.mesh_viewer.set_view("top")),
+                ("Right", lambda: self.mesh_viewer.set_view("right")),
+                ("ISO", lambda: self.mesh_viewer.set_view("iso")),
+                ("Fit (F)", self.mesh_viewer.fit_view),
+                ("Reset (R)", self.mesh_viewer.reset_view),
+            ]:
+                ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=2)
+            ttk.Label(
+                toolbar,
+                text="Left drag: orbit | Right/middle drag: pan | Wheel: zoom",
+            ).pack(side="left", padx=8)
+            window.bind("<Escape>", lambda _event: window.destroy(), add="+")
         else:
             self.mesh_viewer.winfo_toplevel().title(f"3D Preview: {result['component']}")
         self.mesh_viewer.set_mesh(result["vertices"], result["triangles"], result.get("bounds"))
+        self.mesh_viewer.canvas.focus_set()
 
     def reset_view(self) -> None:
         if hasattr(self, "mesh_viewer") and self.mesh_viewer.winfo_exists():
             self.mesh_viewer.reset_view()
+            self.mesh_viewer.canvas.focus_set()
 
     def export(self, format: str) -> None:
         if not self.selected or not self.component.get():

@@ -43,7 +43,7 @@ The application is a **single-process desktop program**. It does not start an HT
 
 The desktop sidebar includes **Open `.craft` file...** and **Load bundled examples**. Select a document, choose **Validate**, then **Update preview**. Use **Save** to commit a `.craft` file and revision, **Discard** to restore saved source, and **Undo/Redo** for persistent command history. Dirty documents are marked with `*`; leaving one prompts Save, continue without saving, or Cancel without losing the draft.
 
-The 3D preview supports left-drag rotation, mouse-wheel zoom, right/middle-drag panning, and **Reset view** (or `R`). Preview generation validates automatically and runs in a background thread. Interactive previews use coarser tessellation and a 250,000-triangle limit; fine quality is available for detailed inspection.
+The 3D preview supports **left-drag orbit**, **right/middle-drag pan**, **mouse-wheel zoom**, **Shift+left-drag pan**, arrow-key orbit, **+/? zoom**, **F** to fit, and **R** to reset. The preview toolbar provides **Front**, **Top**, **Right**, **ISO**, **Fit**, and **Reset** buttons; Escape closes the preview window. Preview generation validates automatically and runs in a background thread. Interactive previews use coarser tessellation and a 250,000-triangle limit; fine quality is available for detailed inspection.
 
 ## MCP
 
