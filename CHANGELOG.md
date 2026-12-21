@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Improved 3D preview controls with stable incremental orbit/pan, zoom, fit/reset, view presets, toolbar commands, and coalesced redraws
+
 - A5: consolidated service, geometry, UI-model, MCP, and end-to-end test suites with typed parameter and unsupported-feature coverage
 - Pinned reference dependencies and Ubuntu/Windows CI configuration
 - `validate_all.py` now runs the complete headless pytest suite and repository checks in a temporary workspace
