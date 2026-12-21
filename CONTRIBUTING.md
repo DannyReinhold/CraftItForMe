@@ -1,4 +1,4 @@
-﻿# Contributing to CraftItForMe
+# Contributing to CraftItForMe
 
 Thanks for your interest in contributing! CraftItForMe is in its early design phase, and feedback on the proposed language and architecture is especially welcome.
 

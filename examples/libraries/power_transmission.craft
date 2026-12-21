@@ -1,0 +1,19 @@
+# Reusable power-transmission components.
+craftscript 0.3
+
+library "craftitfor.me/power_transmission" version "1.0.0"
+
+component spur_gear(
+    module: Length = 2 mm,
+    teeth: Integer = 24,
+    face_width: Length = 12 mm,
+    bore_diameter: Length = 10 mm
+) -> Part {
+    let pitch_diameter = module * teeth
+    let gear_body = gear(module: module, teeth: teeth, thickness: face_width, pressure_angle: 20 deg, helix_angle: 0 deg)
+    let hub = cylinder(radius: pitch_diameter / 5, height: face_width * 1.5)
+    let bore = cylinder(radius: bore_diameter / 2, height: face_width * 2)
+    let keyway = translate(shape: box(size: (3 mm, bore_diameter / 2 + 2 mm, face_width * 2)), by: (0 mm, bore_diameter / 4, 0 mm))
+    let blank = union(shapes: [gear_body, hub])
+    output subtract(base: blank, tools: [bore, keyway])
+}

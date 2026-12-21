@@ -1,4 +1,4 @@
-﻿# Pull request template
+# Pull request template
 
 ## Summary
 

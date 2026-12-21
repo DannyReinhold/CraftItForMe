@@ -1,0 +1,35 @@
+# Two-shaft gear pair with an integer tooth ratio and explicit center distance.
+craftscript 0.3
+
+import "craftitfor.me/power_transmission" version "1.0.0" as transmission
+
+component gearbox_assembly(
+    input_teeth: Integer = 24,
+    output_teeth: Integer = 48,
+    gear_module: Length = 2 mm
+) -> Assembly {
+    let center_distance = gear_module * (input_teeth + output_teeth) / 2
+    let input_gear = instance(
+        of: transmission.spur_gear(
+            module: gear_module,
+            teeth: input_teeth,
+            face_width: 12 mm,
+            bore_diameter: 10 mm
+        ),
+        name: "input_gear",
+        at: (0 mm, 0 mm, 0 mm)
+    )
+    let output_gear = instance(
+        of: transmission.spur_gear(
+            module: gear_module,
+            teeth: output_teeth,
+            face_width: 12 mm,
+            bore_diameter: 12 mm
+        ),
+        name: "output_gear",
+        at: (center_distance, 0 mm, 0 mm),
+        rotate: rotation(axis: (0, 0, 1), angle: 180 deg / output_teeth)
+    )
+    let gearbox = assembly(occurrences: [input_gear, output_gear])
+    output gearbox
+}

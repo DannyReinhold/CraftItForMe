@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Check that relative Markdown links point to existing local files."""
 
 from pathlib import Path
@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 LINK = re.compile(r"(?<!!)\[[^]]*\]\(([^)]+)\)")
-SKIPPED_DIRECTORIES = {".git", "node_modules", ".venv", "venv", "dist", "build"}
+SKIPPED_DIRECTORIES = {".git", "node_modules", ".venv", ".venv-check", "venv", "dist", "build", "__pycache__"}
 
 
 def main() -> int:

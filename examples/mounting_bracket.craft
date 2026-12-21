@@ -1,23 +1,25 @@
-# CraftScript 0.1 proposal example; not yet executed by an implementation.
-craftscript 0.1
+# Reusable mounting bracket with a through-hole and drawing feature mark.
+craftscript 0.3
 
-param width = 80 mm
-param depth = 60 mm
-param thickness = 6 mm
-param hole_diameter = 8 mm
+library "mechanical/brackets" version "1.0.0"
 
-part mounting_bracket {
+component mounting_bracket(
+    width: Length = 80 mm,
+    depth: Length = 60 mm,
+    thickness: Length = 6 mm,
+    hole_diameter: Length = 8 mm
+) -> Part {
     let base = box(size: (width, depth, thickness))
-
-    let hole = cylinder(
-        radius: hole_diameter / 2,
-        height: thickness * 3
-    )
+    let cutter = cylinder(radius: hole_diameter / 2, height: thickness * 3)
     let corner_hole = translate(
-        shape: hole,
+        shape: cutter,
         by: (width / 2 - 10 mm, depth / 2 - 10 mm, 0 mm)
     )
-
     let drilled = subtract(base: base, tools: [corner_hole])
+    mark mounting_hole(
+        center: (width / 2 - 10 mm, depth / 2 - 10 mm, 0 mm),
+        axis: (0, 0, 1),
+        diameter: hole_diameter
+    )
     output drilled
 }

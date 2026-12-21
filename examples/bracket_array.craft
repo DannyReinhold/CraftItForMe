@@ -1,0 +1,21 @@
+# Parameterized array of bracket occurrences.
+craftscript 0.3
+
+import "mechanical/brackets" version "1.0.0" as brackets
+
+component bracket_array(
+    count: Integer = 4,
+    width: Length = 80 mm
+) -> Assembly {
+    let brackets_used = [
+        instance(
+            of: brackets.mounting_bracket(width: width),
+            name: name(prefix: "bracket", index: i),
+            at: (i * (width + 20 mm), 0 mm, 0 mm)
+        )
+        for i in range(start: 0, stop: count)
+        if i >= 0
+    ]
+    let array = assembly(occurrences: brackets_used)
+    output array
+}

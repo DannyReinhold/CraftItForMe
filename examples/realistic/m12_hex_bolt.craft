@@ -1,0 +1,16 @@
+# M12 bolt using the reusable fastener library.
+craftscript 0.3
+
+import "craftitfor.me/fasteners" version "1.0.0" as fasteners
+
+component m12_hex_bolt_demo(
+    length: Length = 40 mm,
+    thread_length: Length = 28 mm
+) -> Assembly {
+    let bolt = instance(
+        of: fasteners.m12_hex_bolt(length: length, thread_length: thread_length),
+        name: "bolt"
+    )
+    let result = assembly(occurrences: [bolt])
+    output result
+}

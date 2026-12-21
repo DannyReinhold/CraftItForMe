@@ -1,0 +1,21 @@
+# Bearing housing using the reusable structural library.
+craftscript 0.3
+
+import "craftitfor.me/structural" version "1.0.0" as structural
+
+component bearing_housing_demo(
+    bearing_od: Length = 52 mm,
+    bearing_width: Length = 15 mm,
+    base_length: Length = 120 mm
+) -> Assembly {
+    let housing = instance(
+        of: structural.bearing_housing(
+            bearing_od: bearing_od,
+            bearing_width: bearing_width,
+            base_length: base_length
+        ),
+        name: "housing"
+    )
+    let result = assembly(occurrences: [housing])
+    output result
+}

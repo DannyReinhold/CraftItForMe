@@ -1,0 +1,38 @@
+# Reusable structural components.
+craftscript 0.3
+
+library "craftitfor.me/structural" version "1.0.0"
+
+component angle_bracket(
+    leg_length: Length = 100 mm,
+    leg_width: Length = 60 mm,
+    thickness: Length = 8 mm,
+    hole_diameter: Length = 9 mm,
+    gusset: Boolean = true
+) -> Part {
+    let horizontal = translate(shape: box(size: (leg_length, leg_width, thickness)), by: (leg_length / 2, 0 mm, thickness / 2))
+    let vertical = translate(shape: box(size: (thickness, leg_width, leg_length)), by: (thickness / 2, 0 mm, leg_length / 2))
+    let elbow = union(shapes: [horizontal, vertical])
+    let gusset_profile = profile(points: [(thickness, thickness), (thickness * 4, thickness), (thickness, thickness * 4)], plane: xz)
+    let gusset_solid = extrude(profile: gusset_profile, depth: leg_width, centered: true)
+    let selected_gusset = if gusset then gusset_solid else sphere(radius: 0.001 mm)
+    let blank = union(shapes: [elbow, selected_gusset])
+    let horizontal_holes = [translate(shape: hole(diameter: hole_diameter, depth: thickness * 3), by: (x * leg_length / 3, 0 mm, thickness / 2)) for x in range(start: 1, stop: 3)]
+    let vertical_holes = [translate(shape: rotate(shape: hole(diameter: hole_diameter, depth: thickness * 3), axis: (0, 1, 0), angle: 90 deg), by: (thickness / 2, 0 mm, z * leg_length / 3)) for z in range(start: 1, stop: 3)]
+    let drilled = subtract(base: blank, tools: horizontal_holes + vertical_holes)
+    output fillet(shape: drilled, radius: thickness / 8)
+}
+
+component bearing_housing(
+    bearing_od: Length = 52 mm,
+    bearing_width: Length = 15 mm,
+    base_length: Length = 120 mm
+) -> Part {
+    let base = translate(shape: box(size: (base_length, 70 mm, 12 mm)), by: (0 mm, 0 mm, 6 mm))
+    let left_wall = translate(shape: box(size: (18 mm, 70 mm, 58 mm)), by: (-base_length / 2 + 9 mm, 0 mm, 41 mm))
+    let right_wall = translate(shape: box(size: (18 mm, 70 mm, 58 mm)), by: (base_length / 2 - 9 mm, 0 mm, 41 mm))
+    let housing = union(shapes: [base, left_wall, right_wall])
+    let bearing_bore = translate(shape: rotate(shape: cylinder(radius: bearing_od / 2, height: base_length + 20 mm), axis: (0, 1, 0), angle: 90 deg), by: (0 mm, 0 mm, 45 mm))
+    let mounting_holes = [translate(shape: hole(diameter: 9 mm, depth: 30 mm), by: (x * (base_length / 2 - 15 mm), y * 25 mm, 6 mm)) for x in range(start: -1, stop: 2, step: 2) for y in range(start: -1, stop: 2, step: 2)]
+    output subtract(base: housing, tools: [bearing_bore] + mounting_holes)
+}

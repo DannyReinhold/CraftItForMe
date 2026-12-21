@@ -1,0 +1,23 @@
+# Spur gear using the reusable power-transmission library.
+craftscript 0.3
+
+import "craftitfor.me/power_transmission" version "1.0.0" as transmission
+
+component spur_gear_demo(
+    module: Length = 2 mm,
+    teeth: Integer = 24,
+    face_width: Length = 12 mm,
+    bore_diameter: Length = 10 mm
+) -> Assembly {
+    let gear = instance(
+        of: transmission.spur_gear(
+            module: module,
+            teeth: teeth,
+            face_width: face_width,
+            bore_diameter: bore_diameter
+        ),
+        name: "gear"
+    )
+    let result = assembly(occurrences: [gear])
+    output result
+}

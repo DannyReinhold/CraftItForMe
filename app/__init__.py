@@ -1,0 +1,1 @@
+"""CraftItForMe application package."""
