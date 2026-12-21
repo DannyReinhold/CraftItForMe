@@ -135,6 +135,11 @@ The complete language proposal is in [`dsl-proposal.md`](dsl-proposal.md). Unsup
 `mcp_server.py` exposes these tools:
 
 - `list_documents`
+- `import_document`
+- `save_document` and `discard_changes`
+- `undo` and `redo`
+- `list_revisions` and `restore_revision`
+- `select_component`, `get_workspace_state`, and `set_workspace_state`
 - `create_document`
 - `get_document`
 - `set_source`
@@ -153,3 +158,21 @@ AI output is proposed source, not executable code. It must follow the same parse
 ## 8. Current implementation sequence
 
 The resumable roadmap is in [`plan.md`](plan.md). Phase A1 (architecture and documentation) is complete. The next work should address reliability, editing history, and large-model behavior before adding major new modeling features.
+
+
+## 9. Workspace recovery and history (A2/A3)
+
+The workspace uses a versioned `workspace/session.json` manifest with atomic temporary-file replacement and a previous-session backup. Drafts are persisted separately from saved source. Failed imports leave both memory and disk unchanged; missing or malformed libraries produce categorized diagnostics and can be corrected before retrying.
+
+Saved documents also have a `.craft` write-through path under `workspace/documents/` for newly created documents. Saving increments the document revision and retains the last 50 revision records. Undo/redo retains 32 whole-workspace command snapshots; new edits clear redo history. These are local limits, not a version-control or collaboration system.
+
+The selected document, selected component, window geometry, and other workspace UI values survive reopening. The desktop offers Save, Discard, and Cancel when leaving a dirty document; Cancel and leaving without saving preserve the draft. Closing invalidates pending preview callbacks so stale results cannot overwrite a newly selected document.
+
+STEP/STL exports receive a JSON sidecar containing document/component identity, saved revision, source and file SHA-256 hashes, dirty state, units, parameters, application version, and CadQuery version. Export metadata is derived evidence, not a guarantee of manufacturing suitability or byte-for-byte reproducibility across CAD kernel versions/platforms.
+
+
+## 10. Test and release validation (A5)
+
+Tests are grouped into `tests/service`, `tests/geometry`, `tests/ui_model`, `tests/mcp`, and `tests/end_to_end`, with shared fixtures in `tests/conftest.py` and markers in `pytest.ini`. The suites cover persistence/recovery, representative CAD geometry, typed parameter variation, unsupported features, desktop controller behavior without a display, MCP contracts, and complete local workflows. Native VTK rendering is separately marked `viewer` and skipped when no display is available.
+
+`scripts/validate_all.py` runs the headless pytest suite followed by Markdown-link, example, assembly, and semantic checks in a temporary workspace. CI installs `requirements-dev.txt` on Python 3.11 for Ubuntu and Windows. The `viewer` marker can be enabled locally with `CRAFTITFORME_RUN_VIEWER=1`. Dependency pins describe the tested reference environment, not a guarantee of identical geometry or exported bytes on every platform.

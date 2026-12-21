@@ -1,0 +1,2 @@
+# Complete desktop, MCP, geometry, and test environment.
+-r requirements.txt

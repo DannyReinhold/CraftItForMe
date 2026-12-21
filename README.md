@@ -4,57 +4,79 @@
 
 CraftItForMe is an open-source project for AI-assisted, parametric CAD. The current application is a single-process modular desktop monolith with a code editor, document workspace, and interactive 3D preview. The optional MCP adapter calls the same application services.
 
-> **Project status:** early reference implementation. CraftScript 0.3 is a draft language proposal, not a stable standard. The repository includes a working parser/evaluator, CadQuery geometry backend, desktop UI, and example tests. It is not yet a production CAD application or a complete drawing/manufacturing system.
+> **Project status:** early reference implementation. CraftScript 0.3 is a draft language proposal, not a stable standard. It is not a production CAD application or a complete drawing/manufacturing system.
 
 ## Current capabilities
 
-- Create, open, save, and delete CraftScript documents
-- Load existing `.craft` files and all bundled examples with their libraries
+- Create, open, save, and delete CraftScript documents with persistent drafts and dirty indicators
+- Undo/redo source edits and application commands; restore saved revisions
+- Recover interrupted workspace writes and retry imports after fixing missing or invalid libraries
+- Restore document paths, selected component, window geometry, and workspace state on reopen
+- Load existing `.craft` files and bundled examples with their libraries
 - Validate source and display structured diagnostics
 - Generate interactive or fine 3D mesh previews with rotation, zoom, pan, and reset
-- Generate previews automatically after validation in a background thread
-- Export parts as STEP or STL
-- Use the same services through the optional MCP adapter
+- Export parts as STEP or STL with JSON revision/source/file metadata sidecars
+- Use typed parameter overrides through the same services as desktop and MCP
+- Use the same workspace, history, preview, and export services through MCP
 
 ## Repository layout
 
-- `app/` — desktop UI, VTK viewer, shared services, and MCP adapter
-- `scripts/` — CraftScript parser/evaluator, CAD backend, and validation tools
-- `examples/` — basic, library, realistic, assembly, and drawing examples
-- `docs/` — architecture, technology stack, use cases, DSL proposal, support matrix, and roadmap
-- `tests/` — service, geometry, viewer, and regression tests
-- `workspace/` — local session state and generated exports
-- `src/` — reserved for future application modules
+- `app/` ? desktop UI, VTK viewer, shared services, and MCP adapter
+- `scripts/` ? CraftScript parser/evaluator, CAD backend, and validation tools
+- `examples/` ? basic, library, realistic, assembly, and drawing examples
+- `docs/` ? architecture, technology stack, use cases, DSL proposal, support matrix, and roadmap
+- `tests/` ? service, geometry, UI-model, MCP, end-to-end, and native viewer suites
+- `workspace/` ? local session state and generated exports
+- `src/` ? reserved for future application modules
 
 ## Run the application
 
-The application is a **single-process desktop program**. It does not start an HTTP server, a browser frontend, or a Vite process.
+The application is a **single-process desktop program**. It does not start an HTTP server, browser frontend, or Vite process.
 
 ```powershell
-# Install dependencies (once)
-.\.venv-check\Scripts\python.exe -m pip install -r requirements.txt
+# Install the pinned reference environment (once)
+.\.venv-check\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 # Start the desktop application
 .\start.ps1
 ```
 
-The desktop sidebar includes **Open `.craft` file...** and **Load bundled examples**. Select a document, choose **Validate**, then **Update preview**.
+The desktop sidebar includes **Open `.craft` file...** and **Load bundled examples**. Select a document, choose **Validate**, then **Update preview**. Use **Save** to commit a `.craft` file and revision, **Discard** to restore saved source, and **Undo/Redo** for persistent command history. Dirty documents are marked with `*`; leaving one prompts Save, continue without saving, or Cancel without losing the draft.
 
-The 3D preview supports left-drag rotation, mouse-wheel zoom, right/middle-drag panning, and **Reset view** (or `R`). Preview generation validates automatically and runs in a background thread. Interactive previews use coarser tessellation and a 250,000-triangle limit; fine quality is available for detailed inspection. Complex OpenCascade Boolean evaluation can still take time.
+The 3D preview supports left-drag rotation, mouse-wheel zoom, right/middle-drag panning, and **Reset view** (or `R`). Preview generation validates automatically and runs in a background thread. Interactive previews use coarser tessellation and a 250,000-triangle limit; fine quality is available for detailed inspection.
 
 ## MCP
 
-The optional MCP adapter is configured in `.vscode/mcp.json`. Adjust the Python executable path for your environment. MCP tools call the same workspace and modeling services as the desktop UI.
+The optional MCP adapter is configured in `.vscode/mcp.json`. Adjust the Python executable path for your environment. Set `CRAFTITFORME_WORKSPACE` to choose an isolated workspace. MCP tools call the same workspace and modeling services as the desktop UI.
 
 ## Tests and validation
 
+The suite is organized into `tests/service`, `tests/geometry`, `tests/ui_model`, `tests/mcp`, and `tests/end_to_end`. Markers are defined in `pytest.ini`; native VTK rendering is marked `viewer`.
+
 ```powershell
-.\.venv-check\Scripts\python.exe -m pytest tests/test_app.py tests/test_viewer3d.py -q
-.\.venv-check\Scripts\python.exe tests/check_mcp.py
+# Complete headless validation: 42 tests plus links, examples, assemblies, and semantics
 .\.venv-check\Scripts\python.exe scripts/validate_all.py
+
+# Full local suite, including native VTK when a desktop/display is available
+.\.venv-check\Scripts\python.exe -m pytest -q
+
+# Individual suites
+.\.venv-check\Scripts\python.exe -m pytest tests/service -q
+.\.venv-check\Scripts\python.exe -m pytest tests/geometry -q
+.\.venv-check\Scripts\python.exe -m pytest tests/ui_model -q -m "not viewer"
+.\.venv-check\Scripts\python.exe -m pytest tests/mcp -q
+.\.venv-check\Scripts\python.exe -m pytest tests/end_to_end -q
+
+# Native Tk/VTK integration on a desktop session
+.\.venv-check\Scripts\python.exe -m pytest tests/ui_model/test_viewer_native.py -q -m viewer
+
+# Standalone MCP smoke test in a temporary workspace
+.\.venv-check\Scripts\python.exe tests/check_mcp.py
 ```
 
-The example checker verifies parsing, semantic evaluation, single-solid B-reps, selected dimensions, assemblies, and drawing references. It does not certify manufacturing suitability, standards compliance, or production readiness.
+To include the viewer test through the complete validation command, set `CRAFTITFORME_RUN_VIEWER=1`. Validation uses a temporary workspace and does not modify the normal workspace.
+
+`requirements-dev.txt` pins the tested Python 3.11 reference environment. GitHub Actions is configured for Ubuntu and Windows with the same headless validation command. Native VTK requires a desktop session and is separately runnable on Windows. CAD evaluation and exports do not certify manufacturing suitability or cross-platform byte-for-byte reproducibility.
 
 ## Documentation
 

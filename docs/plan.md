@@ -59,20 +59,20 @@ Goal: make the existing desktop application dependable enough to build on.
 - [x] Add structured diagnostics with stable codes and source locations.
 - [x] Handle parse, evaluation, kernel, tessellation, export, and file-I/O failures separately.
 - [x] Ensure native geometry or rendering failures cannot silently corrupt the workspace.
-- [ ] Add recovery from invalid imported documents and missing libraries.
+- [x] Add recovery from invalid imported documents and missing libraries.
 - [x] Add malformed-input and native-crash regression tests where practical.
 
 **Acceptance met:** invalid input produces controlled, categorized diagnostics; imports are atomic, exports clean up temporary files, and saved source remains recoverable. See `app/diagnostics.py`, `app/services.py`, and `tests/test_reliability.py`.
 
 #### A3. Editing, history, and persistence
 
-- [ ] Implement undo/redo for source edits and application commands.
-- [ ] Add dirty-state tracking and save prompts.
-- [ ] Preserve document paths, selected component, and workspace state on reopen.
-- [ ] Add revision metadata and reproducible export metadata.
-- [ ] Test save/reopen, undo/redo, and recovery after interrupted jobs.
+- [x] Implement undo/redo for source edits and application commands.
+- [x] Add dirty-state tracking and save prompts.
+- [x] Preserve document paths, selected component, and workspace state on reopen.
+- [x] Add revision metadata and reproducible export metadata.
+- [x] Test save/reopen, undo/redo, and recovery after interrupted jobs.
 
-**Acceptance:** editing and reopening a document preserves content and history without duplication or data loss.
+**Acceptance met:** versioned session state preserves drafts, saved revisions, paths, selections, component/workspace state, and bounded undo/redo history. Atomic writes, backup/temporary recovery, revision sidecars, and interrupted-write tests cover the local workflows. See `app/workspace.py`, `app/desktop.py`, and `tests/test_history.py`.
 
 #### A4. Preview and large-model behavior
 
@@ -87,12 +87,12 @@ Goal: make the existing desktop application dependable enough to build on.
 
 #### A5. Testing and release hygiene
 
-- [ ] Consolidate tests into repeatable service, geometry, UI-model, MCP, and end-to-end suites.
-- [ ] Add parameter-variation and unsupported-feature tests.
-- [ ] Add CI dependency pinning and platform notes.
-- [ ] Update README, changelog, and project status.
+- [x] Consolidate tests into repeatable service, geometry, UI-model, MCP, and end-to-end suites.
+- [x] Add parameter-variation and unsupported-feature tests.
+- [x] Add CI dependency pinning and platform notes.
+- [x] Update README, changelog, and project status.
 
-**Acceptance:** the complete validation command runs successfully in CI and locally.
+**Acceptance met locally:** `scripts/validate_all.py` runs 42 headless tests plus all repository checks; the full desktop suite has 43 tests including the native VTK test. CI is configured for Python 3.11 on Ubuntu and Windows with pinned dependencies. Native VTK can be enabled locally with `CRAFTITFORME_RUN_VIEWER=1`. Remote CI has not been run yet. See `pytest.ini`, `tests/`, `requirements-dev.txt`, and `.github/workflows/validate.yml`.
 
 ### Phase B — Design intent and parametric modeling
 

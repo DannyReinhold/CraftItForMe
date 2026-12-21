@@ -1,3 +1,7 @@
-mcp>=1.0,<2
+# Tested reference environment: Python 3.11.x
 cadquery==2.8.0
-pytest>=8,<9
+mcp==1.30.0
+numpy==2.4.6
+pillow==13.0.0
+pytest==8.4.2
+vtk==9.6.2

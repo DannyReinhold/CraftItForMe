@@ -1,12 +1,16 @@
+"""Standalone MCP smoke test using an isolated temporary workspace."""
 import asyncio
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.mcp_server import mcp
 
 
-async def main():
+async def main() -> None:
+    from app.mcp_server import mcp
     tools = await mcp.list_tools()
     print("MCP tools:", [tool.name for tool in tools])
     created = await mcp.call_tool("create_document", {"document_id": "mcp_demo"})
@@ -18,4 +22,7 @@ async def main():
     print("preview:", data["ok"], data["data"]["solid_count"], len(data["data"]["vertices"]))
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="craftitfor-me-mcp-") as workspace:
+        os.environ["CRAFTITFORME_WORKSPACE"] = workspace
+        asyncio.run(main())

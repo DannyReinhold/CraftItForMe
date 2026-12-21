@@ -34,5 +34,7 @@ Thumbs.db
 
 .venv-check/
 
-workspace/session.json
+workspace/session.json*
+workspace/session.*.tmp
+workspace/documents/
 workspace/exports/

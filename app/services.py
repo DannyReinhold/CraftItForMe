@@ -1,6 +1,7 @@
 """Shared workspace and modeling services for the desktop and MCP adapters."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -15,166 +16,11 @@ if str(ROOT / "scripts") not in sys.path:
 
 from craftscript import Parser, Evaluator, ComponentRef
 from cadquery_backend import CadQueryBackend
-from .diagnostics import Diagnostic, DiagnosticError, diagnostic_from_exception
+from .diagnostics import Diagnostic, diagnostic_from_exception
 
 
-class ServiceError(DiagnosticError):
-    """Application error with a stable code and structured diagnostics."""
-
-    def __init__(self, code: str, message: str, diagnostics: list[dict] | None = None,
-                 *, line: int = 1, column: int = 1, category: str = "application", details: dict | None = None):
-        super().__init__(code, message, line=line, column=column, category=category, details=details)
-        self.code = code
-        self.message = message
-        self.diagnostics = diagnostics or [self.diagnostic.as_dict()]
-
-
-class WorkspaceService:
-    """Local JSON-backed workspace with safe document IDs and file imports."""
-
-    def __init__(self, root: Path | None = None):
-        self.root = (root or ROOT / "workspace").resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.state_path = self.root / "session.json"
-        self.state = self._load_state()
-
-    def _load_state(self) -> dict:
-        if self.state_path.exists():
-            try:
-                state = json.loads(self.state_path.read_text(encoding="utf-8"))
-                if isinstance(state, dict) and isinstance(state.get("documents"), dict):
-                    return state
-            except (OSError, ValueError):
-                pass
-        return {"documents": {}, "selected": None}
-
-    def save_state(self) -> None:
-        temporary = self.state_path.with_suffix(".tmp")
-        try:
-            temporary.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
-            temporary.replace(self.state_path)
-        except OSError as exc:
-            raise ServiceError("state_write_error", f"Could not save workspace state: {exc}",
-                               category="io", details={"path": str(self.state_path)})
-
-    def _id(self, document_id: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", document_id):
-            raise ServiceError("invalid_document_id", "Document IDs may contain letters, numbers, `_`, and `-`.")
-        return document_id
-
-    def list_documents(self) -> list[dict]:
-        return [{"id": key, "name": value.get("name", key), "saved": value.get("source", "")}
-                for key, value in self.state["documents"].items()]
-
-    def create_document(self, document_id: str, name: str | None = None) -> dict:
-        document_id = self._id(document_id)
-        if document_id in self.state["documents"]:
-            raise ServiceError("document_exists", f"Document {document_id} already exists.")
-        source = "craftscript 0.3\n\ncomponent new_part() -> Part {\n    let blank = box(size: (20 mm, 20 mm, 5 mm))\n    output blank\n}\n"
-        self.state["documents"][document_id] = {"name": name or document_id, "source": source}
-        self.state["selected"] = document_id
-        self.save_state()
-        return {"id": document_id, "name": name or document_id, "source": source}
-
-    def get_document(self, document_id: str) -> dict:
-        document_id = self._id(document_id)
-        if document_id not in self.state["documents"]:
-            raise ServiceError("document_not_found", f"Document {document_id} does not exist.")
-        return self.state["documents"][document_id]
-
-    def set_source(self, document_id: str, source: str, save: bool = False) -> dict:
-        document = self.get_document(document_id)
-        document["draft"] = source
-        if save:
-            document["source"] = source
-            document.pop("draft", None)
-        self.state["selected"] = document_id
-        self.save_state()
-        return {"id": document_id, "source": source, "saved": save}
-
-    def get_source(self, document_id: str) -> str:
-        document = self.get_document(document_id)
-        return document.get("draft", document["source"])
-
-    def delete_document(self, document_id: str) -> None:
-        document_id = self._id(document_id)
-        if document_id not in self.state["documents"]:
-            raise ServiceError("document_not_found", f"Document {document_id} does not exist.")
-        del self.state["documents"][document_id]
-        if self.state.get("selected") == document_id:
-            self.state["selected"] = next(iter(self.state["documents"]), None)
-        self.save_state()
-
-    def select(self, document_id: str) -> None:
-        self.get_document(document_id)
-        self.state["selected"] = document_id
-        self.save_state()
-
-    def import_file(self, file_path: str | Path) -> dict:
-        """Import a CraftScript file and its declared libraries atomically."""
-        path = Path(file_path).expanduser().resolve()
-        if not path.is_file():
-            raise ServiceError("file_not_found", f"File does not exist: {path}", category="io", details={"path": str(path)})
-        if path.suffix.lower() != ".craft":
-            raise ServiceError("invalid_file_type", "Select a .craft CraftScript file.", category="io", details={"path": str(path)})
-        try:
-            source = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise ServiceError("file_read_error", f"Could not read {path.name}: {exc}", category="io", details={"path": str(path)})
-        try:
-            document = Parser(source, path).parse()
-        except Exception as exc:
-            diagnostic = diagnostic_from_exception(exc, default_code="parse_error", default_category="parse")
-            raise ServiceError(diagnostic.code, f"Could not load {path.name}: {diagnostic.message}",
-                               [diagnostic.as_dict()], line=diagnostic.line, column=diagnostic.column,
-                               category="parse", details={"path": str(path)})
-        document_id = path.stem
-        existing = self.state["documents"].get(document_id)
-        if existing and existing.get("path") and Path(existing["path"]).resolve() != path:
-            raise ServiceError("document_exists", f"A different document already uses the ID {document_id}.")
-        examples = ROOT / "examples"
-        imported_libraries = []
-        pending = {}
-        for library_name, version in document.imports.values():
-            match = None
-            for candidate in sorted(examples.rglob("*.craft")):
-                try:
-                    candidate_doc = Parser(candidate.read_text(encoding="utf-8"), candidate).parse()
-                except Exception:
-                    continue
-                if candidate_doc.library == library_name and candidate_doc.library_version == version:
-                    match = candidate
-                    break
-            if match is None:
-                raise ServiceError("library_not_found", f"Library {library_name} version {version} was not found in {examples}.",
-                                   category="library", details={"library": library_name, "version": version})
-            try:
-                library_source = match.read_text(encoding="utf-8")
-            except (OSError, UnicodeError) as exc:
-                raise ServiceError("file_read_error", f"Could not read library {match.name}: {exc}", category="io", details={"path": str(match)})
-            library_id = match.stem
-            pending[library_id] = {"name": library_name, "source": library_source, "path": str(match.resolve()),
-                                   "library": library_name, "version": version}
-            imported_libraries.append(library_id)
-        self.state["documents"].update(pending)
-        self.state["documents"][document_id] = {"name": path.name, "source": source, "path": str(path)}
-        self.state["selected"] = document_id
-        self.save_state()
-        return {"id": document_id, "name": path.name, "source": source, "path": str(path), "libraries": imported_libraries}
-
-    def load_examples(self) -> list[dict]:
-        """Import all bundled examples and report any total failure."""
-        imported = []
-        failures = []
-        for path in sorted((ROOT / "examples").rglob("*.craft")):
-            try:
-                imported.append(self.import_file(path))
-            except ServiceError as exc:
-                failures.append({"path": str(path), "diagnostics": exc.diagnostics})
-        if failures and not imported:
-            raise ServiceError("examples_import_failed", "No bundled examples could be imported.",
-                               failures[0]["diagnostics"], category="library")
-        return imported
+from .errors import ServiceError
+from .workspace import APP_VERSION, WorkspaceService
 
 
 class CraftService:
@@ -191,13 +37,14 @@ class CraftService:
             document_id = item["id"]
             source = self.workspace.get_source(document_id)
             try:
-                documents[Path(f"{document_id}.craft")] = Parser(source, Path(f"{document_id}.craft")).parse()
+                path = Path(item.get("path") or (self.workspace.root / "documents" / f"{document_id}.craft"))
+                documents[path] = Parser(source, path).parse()
             except Exception:
                 continue
         return documents
 
     def _load_evaluator(self, document_id: str, source: str):
-        path = Path(f"{document_id}.craft")
+        path = Path(self.workspace.get_document(document_id).get("path") or (self.workspace.root / "documents" / f"{document_id}.craft"))
         document = Parser(source, path).parse()
         self.evaluator.documents = self.documents()
         self.evaluator.documents[path] = document
@@ -206,7 +53,7 @@ class CraftService:
 
     def validate(self, document_id: str, source: str | None = None) -> dict:
         source = source if source is not None else self.workspace.get_source(document_id)
-        path = Path(f"{document_id}.craft")
+        path = Path(self.workspace.get_document(document_id).get("path") or (self.workspace.root / "documents" / f"{document_id}.craft"))
         diagnostics = []
         try:
             document = Parser(source, path).parse()
@@ -250,7 +97,7 @@ class CraftService:
         if component not in document.components:
             raise ServiceError("component_not_found", f"Component {component} is not declared in {document_id}.")
         try:
-            converted = {key: self._parameter(value) for key, value in (parameters or {}).items()}
+            converted = self._parameters(document, component, parameters)
             evaluated = self.evaluator.evaluate_component(ComponentRef(document, component, converted))
         except ServiceError:
             raise
@@ -304,8 +151,39 @@ class CraftService:
             self._preview_cache.pop(next(iter(self._preview_cache)))
         return result
 
+    def _parameters(self, document, component: str, parameters: dict[str, Any] | None) -> dict:
+        """Convert public JSON overrides to the component's declared CraftScript types."""
+        from craftscript import Quantity, Value
+
+        declarations = {name: type_name for name, type_name, _ in document.components[component].params}
+        unknown = set(parameters or {}) - set(declarations)
+        if unknown:
+            raise ServiceError("invalid_parameter", f"Unknown parameters for {component}: {sorted(unknown)}.", category="evaluation")
+        dimensions = {"Length": "length", "Angle": "angle", "Scalar": "scalar", "Integer": "integer", "Boolean": "boolean"}
+        converted = {}
+        for name, value in (parameters or {}).items():
+            type_name = declarations[name]
+            if type_name == "String":
+                if not isinstance(value, str):
+                    raise ServiceError("invalid_parameter", f"Parameter {name} expects a string.", category="evaluation")
+                converted[name] = Value("string", value)
+                continue
+            dimension = dimensions.get(type_name)
+            if dimension is None or isinstance(value, (dict, list)) or value is None:
+                raise ServiceError("invalid_parameter", f"Parameter {name} expects a {type_name} value.", category="evaluation")
+            if type_name == "Boolean":
+                if not isinstance(value, bool):
+                    raise ServiceError("invalid_parameter", f"Parameter {name} expects a Boolean.", category="evaluation")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ServiceError("invalid_parameter", f"Parameter {name} expects a numeric {type_name} value.", category="evaluation")
+            if type_name == "Integer" and (not isinstance(value, int) or isinstance(value, bool)):
+                raise ServiceError("invalid_parameter", f"Parameter {name} expects an integer.", category="evaluation")
+            converted[name] = Value("quantity", Quantity(value, dimension))
+        return converted
+
     def _parameter(self, value: Any):
-        from craftscript import Value, Quantity
+        """Backward-compatible scalar conversion for direct callers."""
+        from craftscript import Quantity, Value
         if isinstance(value, bool):
             return Value("quantity", Quantity(int(value), "boolean"))
         if isinstance(value, int):
@@ -331,7 +209,7 @@ class CraftService:
             raise ServiceError(diagnostic.code, diagnostic.message, [diagnostic.as_dict()],
                                line=diagnostic.line, column=diagnostic.column, category="parse")
         try:
-            converted = {key: self._parameter(value) for key, value in (parameters or {}).items()}
+            converted = self._parameters(document, component, parameters)
             evaluated = self.evaluator.evaluate_component(ComponentRef(document, component, converted))
         except ServiceError:
             raise
@@ -349,16 +227,35 @@ class CraftService:
             raise ServiceError("export_io_error", f"Could not create export directory: {exc}", category="io", details={"path": str(target)})
         filename = f"{document_id}_{component}.{format}"
         final_path = target / filename
+        metadata_path = target / f"{filename}.json"
         temporary_path = target / f".{document_id}_{component}_tmp.{format}"
+        temporary_metadata = target / f".{document_id}_{component}_tmp.{format}.json"
+        document_state = self.workspace.get_document(document_id)
+        metadata = {
+            "schema": "craftitfor.me/export-metadata/1", "document": document_id,
+            "component": component, "revision": document_state.get("revision", 0),
+            "source_sha256": self.workspace._sha256(source),
+            "saved_source_sha256": document_state.get("source_sha256"),
+            "dirty": self.workspace.is_dirty(document_id), "format": format, "units": "mm",
+            "parameters": parameters or {}, "generator": {"name": "CraftItForMe", "version": APP_VERSION},
+            "cad_kernel": {"name": "CadQuery", "version": cq.__version__},
+        }
         try:
             cq.exporters.export(shape, str(temporary_path))
             if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
                 raise ServiceError("export_io_error", "Export produced no file or an empty file.", category="export", details={"path": str(temporary_path)})
+            metadata["file_sha256"] = __import__("hashlib").sha256(temporary_path.read_bytes()).hexdigest()
+            metadata["bytes"] = temporary_path.stat().st_size
+            temporary_metadata.write_text(json.dumps(metadata, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
             temporary_path.replace(final_path)
+            temporary_metadata.replace(metadata_path)
         except ServiceError:
             temporary_path.unlink(missing_ok=True)
+            temporary_metadata.unlink(missing_ok=True)
             raise
         except Exception as exc:
             temporary_path.unlink(missing_ok=True)
+            temporary_metadata.unlink(missing_ok=True)
             raise ServiceError("export_io_error", f"Could not export {filename}: {exc}", category="io", details={"path": str(final_path)})
-        return {"path": str(final_path), "filename": filename, "format": format, "bytes": final_path.stat().st_size}
+        return {"path": str(final_path), "metadata_path": str(metadata_path), "filename": filename,
+                "format": format, "bytes": final_path.stat().st_size, "metadata": metadata}

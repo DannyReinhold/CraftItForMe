@@ -1,19 +1,14 @@
-"""Single-process Tkinter desktop UI for CraftItForMe.
-
-The UI calls the application services directly. No HTTP server, browser,
-Vite process, or client/server transport is involved.
-"""
+"""Single-process Tk/VTK desktop application using the shared application services."""
 from __future__ import annotations
 
-import os
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from .diagnostics import diagnostic_dict
 from .services import CraftService, ServiceError, WorkspaceService
 from .viewer3d import MeshViewer3D
-from .diagnostics import diagnostic_dict
 
 
 class DesktopApp:
@@ -26,10 +21,13 @@ class DesktopApp:
         self.component = tk.StringVar()
         self.status = tk.StringVar(value="Ready")
         self.components: list[dict] = []
+        self._loading = False
+        self._preview_serial = 0
         self.root.title("CraftItForMe")
-        self.root.geometry("1200x760")
+        self.root.geometry(self.workspace.get_workspace_state().get("geometry", "1200x760"))
         self._build()
         self.refresh_documents()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _build(self) -> None:
         outer = ttk.Frame(self.root, padding=8)
@@ -54,20 +52,19 @@ class DesktopApp:
         ttk.Label(sidebar, text="Components", font=("Segoe UI", 11, "bold")).pack(anchor="w")
         self.component_list = ttk.Combobox(sidebar, textvariable=self.component, state="readonly")
         self.component_list.pack(fill="x", pady=4)
+        self.component_list.bind("<<ComboboxSelected>>", self._component_selected)
         editor = ttk.Frame(body)
         editor.pack(side="left", fill="both", expand=True)
         toolbar = ttk.Frame(editor)
         toolbar.pack(fill="x", pady=(0, 4))
         for text, command in [
-            ("Validate", self.validate),
-            ("Save", self.save),
-            ("Update preview", self.preview),
-            ("Reset view", self.reset_view),
-            ("Export STEP", lambda: self.export("step")),
+            ("Undo", self.undo), ("Redo", self.redo), ("Validate", self.validate),
+            ("Save", self.save), ("Discard", self.discard), ("Update preview", self.preview),
+            ("Reset view", self.reset_view), ("Export STEP", lambda: self.export("step")),
             ("Export STL", lambda: self.export("stl")),
         ]:
             ttk.Button(toolbar, text=text, command=command).pack(side="left", padx=2)
-        self.editor = tk.Text(editor, wrap="none", undo=True, font=("Consolas", 11))
+        self.editor = tk.Text(editor, wrap="none", undo=False, font=("Consolas", 11))
         self.editor.pack(fill="both", expand=True)
         self.editor.insert("1.0", self.source.get())
         self.editor.bind("<<Modified>>", self._mark_modified)
@@ -75,95 +72,135 @@ class DesktopApp:
         self.diagnostics.pack(fill="x", pady=(4, 0))
 
     def _mark_modified(self, _event=None) -> None:
-        if self.editor.edit_modified():
-            self.source.set(self.editor.get("1.0", "end-1c"))
-            self.editor.edit_modified(False)
+        if self._loading or not self.editor.edit_modified():
+            return
+        self.editor.edit_modified(False)
+        self.source.set(self._source())
+        if self.selected:
+            try:
+                self.workspace.set_source(self.selected, self._source())
+                self.refresh_documents(select=self.selected, load_editor=False)
+                self.status.set("Draft saved locally (unsaved changes)")
+            except ServiceError as exc:
+                self.status.set(exc.message)
 
     def _set_source(self, source: str) -> None:
-        self.editor.delete("1.0", "end")
-        self.editor.insert("1.0", source)
-        self.source.set(source)
-        self.editor.edit_modified(False)
+        self._loading = True
+        try:
+            self.editor.delete("1.0", "end")
+            self.editor.insert("1.0", source)
+            self.source.set(source)
+            self.editor.edit_modified(False)
+        finally:
+            self._loading = False
 
-    def _run(self, action, success: str) -> None:
+    def _source(self) -> str:
+        return self.editor.get("1.0", "end-1c")
+
+    def _run(self, action, success: str) -> bool:
         self.status.set("Working...")
         self.root.update_idletasks()
         try:
-            action()
+            result = action()
             self.status.set(success)
+            return True
         except ServiceError as exc:
             self.status.set(exc.message)
-            messagebox.showerror("CraftItForMe", exc.message)
+            self._show_diagnostics(exc.diagnostics)
+            messagebox.showerror("CraftItForMe", exc.message, parent=self.root)
         except Exception as exc:
             self.status.set("Error")
-            messagebox.showerror("CraftItForMe", str(exc))
+            messagebox.showerror("CraftItForMe", str(exc), parent=self.root)
+        return False
 
-    def refresh_documents(self) -> None:
+    def refresh_documents(self, select: str | None = None, load_editor: bool = True) -> None:
         self.document_list.delete(0, "end")
         documents = self.workspace.list_documents()
         for document in documents:
-            self.document_list.insert("end", document["id"])
-        selected = self.workspace.state.get("selected") or (documents[0]["id"] if documents else None)
-        if selected:
+            marker = "*" if document["dirty"] else ""
+            self.document_list.insert("end", document["id"] + marker)
+        selected = select or self.workspace.state.get("selected") or (documents[0]["id"] if documents else None)
+        if selected and selected in self.workspace.state["documents"]:
             self.selected = selected
             index = [item["id"] for item in documents].index(selected)
+            self.document_list.selection_clear(0, "end")
             self.document_list.selection_set(index)
-            self._load(selected)
+            if load_editor:
+                self._load(selected)
         else:
+            self.selected = None
             self._set_source("")
 
     def _select_document(self, _event=None) -> None:
         selection = self.document_list.curselection()
         if selection:
-            self._load(self.document_list.get(selection[0]))
+            document_id = self.document_list.get(selection[0]).rstrip("*")
+            if document_id != self.selected:
+                if not self._confirm_discard():
+                    self.refresh_documents(select=self.selected)
+                    return
+                self._load(document_id)
 
     def _load(self, document_id: str) -> None:
+        self._preview_serial += 1
         self.selected = document_id
         self.workspace.select(document_id)
         self._set_source(self.workspace.get_source(document_id))
-        self.component.set("")
+        self.components = []
+        self.component_list["values"] = []
+        self.component.set(self.workspace.get_component(document_id) or "")
+        self.status.set("Unsaved changes" if self.workspace.is_dirty(document_id) else "Ready")
+
+    def _confirm_discard(self) -> bool:
+        """Keep drafts recoverable; return False only when the user cancels switching."""
+        if not self.selected or not self.workspace.is_dirty(self.selected):
+            return True
+        answer = messagebox.askyesnocancel(
+            "Unsaved changes", f"{self.selected} has unsaved changes. Save before switching?",
+            icon="warning", parent=self.root)
+        if answer is None:
+            return False
+        if answer:
+            return self.save()
+        # No means leave the persistent draft intact; switching does not discard it.
+        return True
 
     def open_file(self) -> None:
-        file_path = filedialog.askopenfilename(
-            parent=self.root,
-            title="Open CraftScript document",
-            filetypes=[("CraftScript files", "*.craft"), ("All files", "*.*")],
-        )
+        if not self._confirm_discard():
+            return
+        file_path = filedialog.askopenfilename(parent=self.root, title="Open CraftScript document",
+                                               filetypes=[("CraftScript files", "*.craft"), ("All files", "*.*")])
         if not file_path:
             return
-        def action() -> None:
-            result = self.workspace.import_file(file_path)
-            self.selected = result["id"]
-        self._run(action, f"Opened {Path(file_path).name}")
-        self.refresh_documents()
+        if self._run(lambda: self.workspace.import_file(file_path), f"Opened {Path(file_path).name}"):
+            self.refresh_documents()
 
     def load_examples(self) -> None:
-        def action() -> None:
-            result = self.workspace.load_examples()
-            self.status.set(f"Loaded {len(result)} example documents")
-        self._run(action, "Examples loaded")
-        self.refresh_documents()
+        if not self._confirm_discard():
+            return
+        if self._run(self.workspace.load_examples, "Examples loaded"):
+            self.refresh_documents()
 
     def create_document(self) -> None:
-        document_id = tk.simpledialog.askstring("New document", "Document ID:") if False else None
-        # Avoid a second dialog dependency: use a small built-in prompt below.
-        from tkinter import simpledialog
+        if not self._confirm_discard():
+            return
         document_id = simpledialog.askstring("New document", "Document ID:", parent=self.root)
         if not document_id:
             return
-        self._run(lambda: self.workspace.create_document(document_id), "Document created")
-        self.refresh_documents()
+        if self._run(lambda: self.workspace.create_document(document_id), "Document created"):
+            self.refresh_documents()
 
     def delete_document(self) -> None:
         if not self.selected:
             return
-        if not messagebox.askyesno("Delete document", f"Delete {self.selected}?", parent=self.root):
+        if not messagebox.askyesno("Delete document", f"Delete {self.selected}? You can undo this command.", parent=self.root):
             return
-        self._run(lambda: self.workspace.delete_document(self.selected), "Document deleted")
-        self.refresh_documents()
+        if self._run(lambda: self.workspace.delete_document(self.selected), "Document deleted"):
+            self.refresh_documents()
 
-    def _source(self) -> str:
-        return self.editor.get("1.0", "end-1c")
+    def _component_selected(self, _event=None) -> None:
+        if self.selected and self.component.get():
+            self.workspace.set_component(self.selected, self.component.get())
 
     def validate(self) -> None:
         if not self.selected:
@@ -172,71 +209,96 @@ class DesktopApp:
             result = self.craft.validate(self.selected, self._source())
             self.components = result["components"]
             self.component_list["values"] = [item["name"] for item in self.components]
-            if self.components:
-                self.component.set(self.components[0]["name"])
-            self.diagnostics.configure(state="normal")
-            self.diagnostics.delete("1.0", "end")
-            for diagnostic in result["diagnostics"]:
-                self.diagnostics.insert("end", f"{diagnostic.get('line', 1)}:{diagnostic.get('column', 1)} {diagnostic['message']}\n")
-            self.diagnostics.configure(state="disabled")
+            saved_component = self.workspace.get_component(self.selected)
+            names = [item["name"] for item in self.components]
+            self.component.set(saved_component if saved_component in names else (names[0] if names else ""))
+            self.workspace.set_component(self.selected, self.component.get() or None)
+            self._show_diagnostics(result["diagnostics"])
             if not result["valid"]:
                 raise ServiceError("validation_failed", "Validation failed; see diagnostics.")
         self._run(action, "Validation passed")
 
-    def save(self) -> None:
-        if self.selected:
-            self._run(lambda: self.workspace.set_source(self.selected, self._source(), True), "Saved")
+    def save(self) -> bool:
+        if not self.selected:
+            return True
+        self.workspace.set_source(self.selected, self._source())
+        result = {}
+        if not self._run(lambda: self.workspace.save(self.selected), "Saved"):
+            return False
+        self.refresh_documents(select=self.selected)
+        return True
+
+    def discard(self) -> None:
+        if not self.selected:
+            return
+        if messagebox.askyesno("Discard changes", f"Discard unsaved changes in {self.selected}?", parent=self.root):
+            self._run(lambda: self.workspace.discard_changes(self.selected), "Changes discarded")
+            self.refresh_documents(select=self.selected)
+
+    def undo(self) -> None:
+        if not self.selected:
+            return
+        if self._run(lambda: self.workspace.undo(self.selected), "Undone"):
+            self.refresh_documents(select=self.workspace.state.get("selected"))
+
+    def redo(self) -> None:
+        if not self.selected:
+            return
+        if self._run(lambda: self.workspace.redo(self.selected), "Redone"):
+            self.refresh_documents(select=self.workspace.state.get("selected"))
 
     def preview(self) -> None:
         if not self.selected:
             return
         if not self.component.get():
-            # Validate automatically and select the first component if needed.
             result = self.craft.validate(self.selected, self._source())
             self.components = result["components"]
             self.component_list["values"] = [item["name"] for item in self.components]
             if not self.components:
+                self._show_diagnostics(result["diagnostics"])
                 messagebox.showerror("Preview", "No valid components found. Check the diagnostics.", parent=self.root)
                 return
             self.component.set(self.components[0]["name"])
+            self.workspace.set_component(self.selected, self.component.get())
         source = self._source()
         document_id = self.selected
         component = self.component.get()
+        self._preview_serial += 1
+        serial = self._preview_serial
         self.status.set("Generating preview in background...")
         def worker() -> None:
             try:
-                # Validate first automatically; preview uses the same validated
-                # source and component selection as the desktop UI.
                 validation = self.craft.validate(document_id, source)
                 if not validation["valid"]:
                     raise ServiceError("validation_failed", "Validation failed; see diagnostics.")
                 result = self.craft.preview(document_id, component, source)
-                self.root.after(0, lambda: self._preview_finished(result))
+                self.root.after(0, lambda: self._preview_finished(serial, result))
             except Exception as exc:
-                self.root.after(0, lambda: self._preview_failed(exc))
+                self.root.after(0, lambda: self._preview_failed(serial, exc))
         threading.Thread(target=worker, daemon=True).start()
 
-    def _preview_finished(self, result: dict) -> None:
+    def _preview_finished(self, serial: int, result: dict) -> None:
+        if serial != self._preview_serial:
+            return
         self.status.set(f"Preview generated: {result['solid_count']} solid(s), {len(result['vertices'])} vertices")
         self._show_mesh(result)
 
-    def _preview_failed(self, exc: Exception) -> None:
+    def _preview_failed(self, serial: int, exc: Exception) -> None:
+        if serial != self._preview_serial:
+            return
         self.status.set("Preview failed")
-        diagnostic = diagnostic_dict(exc)
-        self._show_diagnostics([diagnostic])
-        messagebox.showerror("Preview", str(diagnostic), parent=self.root)
+        self._show_diagnostics([diagnostic_dict(exc)])
+        messagebox.showerror("Preview", str(diagnostic_dict(exc)), parent=self.root)
 
     def _show_diagnostics(self, diagnostics: list[dict]) -> None:
         self.diagnostics.configure(state="normal")
         self.diagnostics.delete("1.0", "end")
         for diagnostic in diagnostics:
-            line = diagnostic.get("line", 1)
-            column = diagnostic.get("column", 1)
-            category = diagnostic.get("category", "application")
-            code = diagnostic.get("code", "error")
-            message = diagnostic.get("message", "Unknown error")
-            self.diagnostics.insert("end", f"{line}:{column} [{category}:{code}] {message}\n")
+            self.diagnostics.insert("end", f"{diagnostic.get('line', 1)}:{diagnostic.get('column', 1)} "
+                                           f"[{diagnostic.get('category', 'application')}:{diagnostic.get('code', 'error')}] "
+                                           f"{diagnostic.get('message', 'Unknown error')}\n")
         self.diagnostics.configure(state="disabled")
+
     def _show_mesh(self, result: dict) -> None:
         if not hasattr(self, "mesh_viewer") or self.mesh_viewer.winfo_exists() == 0:
             window = tk.Toplevel(self.root)
@@ -255,6 +317,7 @@ class DesktopApp:
     def reset_view(self) -> None:
         if hasattr(self, "mesh_viewer") and self.mesh_viewer.winfo_exists():
             self.mesh_viewer.reset_view()
+
     def export(self, format: str) -> None:
         if not self.selected or not self.component.get():
             messagebox.showinfo("Export", "Validate the document and select a component first.", parent=self.root)
@@ -263,6 +326,12 @@ class DesktopApp:
             result = self.craft.export(self.selected, self.component.get(), format)
             self.status.set(f"Exported {result['filename']}")
         self._run(action, "Exported")
+
+    def close(self) -> None:
+        self._preview_serial += 1
+        geometry = self.root.geometry()
+        self.workspace.set_workspace_state({**self.workspace.get_workspace_state(), "geometry": geometry})
+        self.root.destroy()
 
 
 def main() -> None:
