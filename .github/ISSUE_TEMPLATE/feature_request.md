@@ -1,4 +1,4 @@
-﻿---
+---
 name: Feature proposal
 about: Propose a new capability
 title: "[Feature]: "

@@ -1,0 +1,23 @@
+# L-bracket using the reusable structural library.
+craftscript 0.3
+
+import "craftitfor.me/structural" version "1.0.0" as structural
+
+component angle_bracket_demo(
+    leg_length: Length = 100 mm,
+    leg_width: Length = 60 mm,
+    thickness: Length = 8 mm
+) -> Assembly {
+    let bracket = instance(
+        of: structural.angle_bracket(
+            leg_length: leg_length,
+            leg_width: leg_width,
+            thickness: thickness,
+            hole_diameter: 9 mm,
+            gusset: true
+        ),
+        name: "bracket"
+    )
+    let result = assembly(occurrences: [bracket])
+    output result
+}

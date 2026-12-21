@@ -1,0 +1,24 @@
+# Two transformed occurrences of the reusable mounting bracket.
+craftscript 0.3
+
+import "mechanical/brackets" version "1.0.0" as brackets
+
+component bracket_pair(
+    width: Length = 80 mm,
+    spacing: Length = 100 mm,
+    angle: Angle = 90 deg
+) -> Assembly {
+    let left = instance(
+        of: brackets.mounting_bracket(width: width),
+        name: "left",
+        at: (0 mm, 0 mm, 0 mm)
+    )
+    let right = instance(
+        of: brackets.mounting_bracket(width: width),
+        name: "right",
+        at: (spacing, 0 mm, 0 mm),
+        rotate: rotation(axis: (0, 0, 1), angle: angle)
+    )
+    let pair = assembly(occurrences: [left, right])
+    output pair
+}

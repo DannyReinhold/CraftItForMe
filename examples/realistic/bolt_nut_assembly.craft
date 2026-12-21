@@ -1,0 +1,24 @@
+# M12 bolt and nut in a reusable connection, with the bolt axis along +Z.
+craftscript 0.3
+
+import "craftitfor.me/fasteners" version "1.0.0" as fasteners
+
+component bolt_nut_assembly(
+    grip_length: Length = 20 mm,
+    nut_rotation: Angle = 0 deg
+) -> Assembly {
+    let bolt_length = grip_length + 28 mm
+    let bolt = instance(
+        of: fasteners.m12_hex_bolt(length: bolt_length, thread_length: 28 mm),
+        name: "bolt",
+        at: (0 mm, 0 mm, 0 mm)
+    )
+    let nut = instance(
+        of: fasteners.m12_hex_nut(thickness: 10.8 mm, across_flats: 19 mm),
+        name: "nut",
+        at: (0 mm, 0 mm, grip_length + 5.4 mm),
+        rotate: rotation(axis: (0, 0, 1), angle: nut_rotation)
+    )
+    let connection = assembly(occurrences: [bolt, nut])
+    output connection
+}

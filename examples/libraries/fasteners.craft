@@ -1,0 +1,66 @@
+# Reusable ISO metric fastener library.
+craftscript 0.3
+
+library "craftitfor.me/fasteners" version "1.0.0"
+
+component m12_hex_bolt(
+    length: Length = 40 mm,
+    thread_length: Length = 28 mm,
+    property_class: String = "8.8"
+) -> Part {
+    let thread_pitch = 1.75 mm
+    let thread_runout = 1.75 mm
+    let thread_h = sqrt(value: 3) * thread_pitch / 2
+    let thread_minor_radius = (12 mm - 1.25 * thread_h) / 2
+    let thread_root_radius = thread_minor_radius - 0.08 * thread_pitch
+    let thread_crest_radius = 6 mm - 0.05 * thread_pitch
+    let thread_profile_half_width = (thread_crest_radius - thread_root_radius) / sqrt(value: 3)
+    let thread_placement = thread_length / 2 + thread_runout + thread_profile_half_width
+    let shank_length = length - thread_length + 2 mm
+    let shank = translate(
+        shape: cylinder(radius: 6 mm, height: shank_length),
+        by: (0 mm, 0 mm, length - shank_length / 2)
+    )
+    let external_thread = translate(
+        shape: thread(
+            nominal_diameter: 12 mm,
+            pitch: thread_pitch,
+            length: thread_length,
+            standard: iso_metric,
+            hand: right,
+            internal: false,
+            tolerance: "6g",
+            runout: thread_runout
+        ),
+        by: (0 mm, 0 mm, thread_placement)
+    )
+    let head = translate(
+        shape: polygon(sides: 6, circumradius: 11 mm, height: 7.5 mm),
+        by: (0 mm, 0 mm, length + 3.75 mm)
+    )
+    let finished_head = chamfer(shape: head, size: 0.6 mm)
+    output union(shapes: [shank, external_thread, finished_head])
+}
+
+component m12_hex_nut(
+    thickness: Length = 10.8 mm,
+    across_flats: Length = 19 mm
+) -> Part {
+    let blank = polygon(
+        sides: 6,
+        circumradius: across_flats / 1.7320508075688772,
+        height: thickness
+    )
+    let tapping_tool = thread(
+        nominal_diameter: 12 mm,
+        pitch: 1.75 mm,
+        length: thickness + 4 mm,
+        standard: iso_metric,
+        hand: right,
+        internal: true,
+        tolerance: "6H",
+        runout: 0 mm
+    )
+    let threaded = subtract(base: blank, tools: [tapping_tool])
+    output threaded
+}

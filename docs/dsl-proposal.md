@@ -1,250 +1,249 @@
 # CraftScript DSL proposal
 
-> **Status: draft.** CraftScript 0.1 is a design proposal, not an implemented language. Nothing in this document guarantees parser, renderer, or exporter support yet. Compatibility with CortexCAD or any other product is neither required nor implied.
+> **Status: draft, CraftScript 0.3.** This is the single current language proposal. It defines reusable parametric parts, nested assemblies, libraries, functions, patterns, linked drawings, profiles, finishing operations, gears, and real helical threads. The examples are specification targets, not evidence of an implemented product. No production parser or exporter exists yet.
 
-## 1. Purpose
+## 1. Language goals
 
-CraftScript is a human-readable, AI-friendly language for describing parametric CAD parts. It is intended to be:
+CraftScript is human-readable, deterministic, source-controllable, AI-friendly, and independent of a CAD kernel. It separates component definitions from placed occurrences. AI-generated source is untrusted input: parse, validate, resource-limit, and review it before geometry generation or export.
 
-- small enough for an AI system to generate reliably;
-- explicit enough to avoid ambiguous geometry and units;
-- immutable and side-effect-free, so evaluation is deterministic;
-- independent of a particular CAD kernel;
-- suitable for source control, review, and automated validation.
+The language has no host I/O, mutable variables, arbitrary code execution, or implicit geometry placement. Geometry validity and engineering suitability are separate from syntax validity.
 
-The initial core describes one parametric part using primitive solids, transformations, and Boolean operations. More expressive modeling features are deferred until the core has a tested reference implementation.
+## 2. Documents and libraries
 
-## 2. Design principles
-
-1. **Explicit over implicit.** Length and angle literals carry units. Geometry functions use named arguments.
-2. **Immutable values.** A declaration creates a new name; it never mutates an existing value.
-3. **No hidden evaluation order.** References must point to previously declared names.
-4. **No arbitrary code execution.** The language has data and geometry operations only, not general-purpose programming or I/O.
-5. **Separate validation from geometry.** Syntax and type errors are reported before a CAD kernel is called. Kernel validity is reported separately.
-6. **AI output is untrusted input.** Generated source must be parsed, validated, resource-limited, and reviewed before export or manufacturing use.
-
-## 3. Minimal example
+A document starts with `craftscript 0.3`. It may contain one optional library declaration, imports, and any number of constants, functions, components, and drawings.
 
 ```craftscript
-craftscript 0.1
+craftscript 0.3
 
-param width = 80 mm
-param depth = 60 mm
-param thickness = 6 mm
-param hole_diameter = 8 mm
+library "craftitfor.me/fasteners" version "1.0.0"
 
-part mounting_bracket {
-    let base = box(size: (width, depth, thickness))
-    let hole = cylinder(
-        radius: hole_diameter / 2,
-        height: thickness * 3
-    )
-    let corner_hole = translate(
-        shape: hole,
-        by: (width / 2 - 10 mm, depth / 2 - 10 mm, 0 mm)
-    )
-    let drilled = subtract(base: base, tools: [corner_hole])
-    output drilled
+import "craftitfor.me/structural" version "1.0.0" as structural
+
+const clearance = 1 mm
+
+component example(width: Length = 80 mm) -> Part {
+    let blank = box(size: (width, 60 mm, 6 mm))
+    output blank
 }
 ```
 
-The same example is in [`examples/mounting_bracket.craft`](../examples/mounting_bracket.craft). It is illustrative source code and has not yet been executed by a CraftScript implementation.
+Library identifiers and import versions are strings. Imports require a unique alias and are referenced as `alias.component(...)`. A library exports its declared components and functions. Exact versions make dependency resolution reproducible. A future registry/lockfile is an implementation detail, not part of the geometry language.
 
-## 4. Lexical structure
+## 3. Lexical rules
 
-### Identifiers
+- Identifiers match `[A-Za-z_][A-Za-z0-9_]*` and are case-sensitive.
+- `#` starts a line comment. Strings use double quotes and support `\\`, `\"`, `\n`, and `\t` escapes.
+- Newlines terminate declarations outside `()`, `[]`, and continued argument lists. Braces delimit bodies; they do not suppress statement newlines.
+- Numbers support decimal notation and exponents. Units are `mm`, `cm`, `m`, `in`, `deg`, and `rad`; dimensionless numbers have no unit. Longest unit match wins (`mm` before `m`).
+- `true` and `false` are Boolean literals. Enum-like arguments such as `xy`, `right`, and `iso_metric` are bare identifiers.
+- All built-in and user-defined calls use named arguments: `name: expression`. Positional arguments are invalid.
 
-Identifiers are case-sensitive and match:
+## 4. Types
 
-```text
-[A-Za-z_][A-Za-z0-9_]*
-```
-
-Keywords, built-in function names, and unit names are reserved. Names must be unique within a CraftScript 0.1 document; shadowing is not allowed in this version.
-
-### Comments and whitespace
-
-- `#` starts a comment that continues to the end of the line.
-- Spaces and tabs are insignificant between tokens. When two unit tokens could match, the longest unit name wins (`mm` before `m`).
-- A newline terminates a statement when bracket depth is zero.
-- Newlines are ignored inside parentheses `()` and square brackets `[]`, allowing multi-line calls and collections.
-- Newlines remain significant inside part braces `{}` because those braces delimit scope, not expression grouping.
-- Semicolons are not used.
-- Empty lines are ignored.
-
-### Numbers and units
-
-Numbers use decimal notation, optionally with an exponent. A length or angle unit may follow a number, with or without whitespace.
-
-Supported units in the core proposal:
-
-| Dimension | Units |
+| Type | Meaning |
 | --- | --- |
-| Length | `mm`, `cm`, `m`, `in` |
-| Angle | `deg`, `rad` |
-| Dimensionless | no suffix |
+| `Integer`, `Scalar` | Dimensionless whole/real numbers |
+| `Length`, `Angle` | Dimensioned scalars |
+| `Boolean`, `String` | Logical and text values |
+| `Vector2<T>`, `Vector3<T>` | Homogeneous two/three-component vectors |
+| `List<T>` | Homogeneous immutable list |
+| `Profile` | Closed planar polyline profile |
+| `Shape` | Solid or compound geometry |
+| `Rotation` | Axis and angle for placement |
+| `ComponentUse` | Component reference plus parameter overrides |
+| `Occurrence` | One placed component use |
+| `Assembly` | A collection of occurrences |
+| `Feature` | Named drawing metadata |
+| `View` | Drawing view reference |
 
-Examples: `6 mm`, `0.25 in`, `90 deg`, `1.5707963267948966 rad`, and `3`.
+`Part` and `Assembly` after `->` are component kinds. A `Part` outputs `Shape`; an `Assembly` outputs `Assembly`.
 
-Length and angle literals must not be treated as dimensionless numbers. Implementations must convert between compatible units without losing the declared dimension. Future versions may add unit-default declarations, but implicit unit inference is not part of CraftScript 0.1.
+Vectors require equal component dimensions. Lists are homogeneous. `+` concatenates lists of the same element type and adds compatible scalars/vectors. Multiplication and division follow dimensional analysis; unsupported derived dimensions are errors. Division by zero is an error. Comparisons return `Boolean`; `and`, `or`, and `not` require Booleans.
 
-## 5. Document structure
-
-A CraftScript 0.1 document contains:
-
-1. the header `craftscript 0.1`;
-2. zero or more global `param` declarations;
-3. exactly one `part` declaration.
-
-A part contains local parameters, immutable `let` declarations, and exactly one final `output` statement. The output statement must be the part's last statement.
-
-Global parameters are visible inside the part. A local declaration may reference global parameters and earlier local declarations. Circular references and forward references are errors.
-
-## 6. Statements
-
-### Parameter declaration
+## 5. Constants, functions, and parameters
 
 ```craftscript
-param name = expression
+const default_clearance = 2 mm
+
+function pitch(width: Length, gap: Length) -> Length {
+    let result = width + gap
+    return result
+}
+
+component bracket(
+    width: Length = 80 mm,
+    thickness: Length = 6 mm
+) -> Part {
+    // body
+}
 ```
 
-A parameter must evaluate to a scalar number with a length, angle, or dimensionless type. Parameters are intended for dimensions and other named constants.
+Constants are immutable and evaluated in declaration order. Functions have typed parameters and one final `return`; their bodies may contain `let` declarations. Functions are pure and non-recursive. Component and drawing parameters have types and optional defaults. Defaults may reference constants and earlier parameters. Missing, unknown, duplicate, or incorrectly typed overrides are errors.
 
-### Immutable value declaration
+## 6. Expressions
+
+Expressions support numbers, strings, Booleans, references, qualified names, vectors, lists, calls, parentheses, unary `+`, `-`, `not`, binary `+`, `-`, `*`, `/`, `%`, comparisons, `and`, `or`, and conditional expressions:
 
 ```craftscript
-let name = expression
+let size = if enabled then 10 mm else 5 mm
 ```
 
-A `let` declaration can bind any core value type, including a shape, vector, list, or scalar. Existing values are never overwritten.
+Precedence from highest to lowest: unary, `*`/`/`/`%`, `+`/`-`, comparisons, `and`, `or`. Equal-precedence binary operators are left-associative. Only the selected conditional branch is evaluated; both branches must have compatible types.
 
-### Output declaration
+List comprehensions create immutable lists:
 
 ```craftscript
-output name
+let holes = [
+    translate(shape: cutter, by: (i * 20 mm, 0 mm, 0 mm))
+    for i in range(start: 0, stop: count)
+    if i % 2 == 0
+]
 ```
 
-The named value must be a shape. Exactly one `output` statement is required, and it must be the last statement in the part. A part may produce multiple disconnected bodies; requiring a single solid is an exporter-specific constraint, not a language rule.
+`range(start: Integer, stop: Integer, step: Integer = 1)` has an exclusive stop and nonzero step. The loop variable is scoped to the comprehension.
 
-## 7. Expressions
+Mathematical calls are `sin(angle)`, `cos(angle)`, `tan(angle)`, `sqrt(value)`, and `abs(value)`, using named arguments. Trigonometric functions return `Scalar`; `sqrt` and `abs` preserve compatible scalar dimensions.
 
-CraftScript 0.1 supports:
+## 7. Components and occurrences
 
-- scalar numbers and unit-qualified numbers;
-- references to previously declared names;
-- 3D vectors: `(x, y, z)`;
-- lists: `[item1, item2, ...]`;
-- built-in function calls with named arguments;
-- unary `+` and `-`;
-- binary `+`, `-`, `*`, and `/`;
-- parentheses for grouping.
+```craftscript
+component mounting_bracket(width: Length = 80 mm) -> Part {
+    let base = box(size: (width, 60 mm, 6 mm))
+    mark mounting_hole(
+        center: (width / 2 - 10 mm, 20 mm, 3 mm),
+        axis: (0, 0, 1),
+        diameter: 8 mm
+    )
+    output base
+}
 
-Operator precedence, from highest to lowest, is unary operators, multiplication/division, then addition/subtraction. Operators at the same precedence are left-associative.
+component pair(width: Length = 80 mm) -> Assembly {
+    let left = instance(of: mounting_bracket(width: width), name: "left")
+    let right = instance(
+        of: mounting_bracket(width: width),
+        name: "right",
+        at: (100 mm, 0 mm, 0 mm),
+        rotate: rotation(axis: (0, 0, 1), angle: 90 deg)
+    )
+    let result = assembly(occurrences: [left, right])
+    output result
+}
+```
 
-There is no implicit multiplication: `2 width` is invalid; write `2 * width`.
+A component body contains `let` and `mark` declarations followed by exactly one final `output` statement. `output` accepts an expression, not just an identifier. Names are immutable and unique in their scope. Component/function dependency cycles are errors.
 
-### Type rules
+`geometry(of: component(...))` evaluates a `Part` and returns `Shape` for Boolean operations. `instance(of: component(...), ...)` returns an `Occurrence` for a part or assembly. Instance arguments are `at: Vector3<Length> = (0 mm, 0 mm, 0 mm)`, `rotate: Rotation = identity`, `name: String`, and optional `relative_to: String`. Rotation is about the local origin, followed by translation in the parent coordinate system. `relative_to` composes with an earlier occurrence and cannot cycle. Occurrence names are unique within the component.
 
-- `+` and `-` require operands of the same dimension. They work on scalars and corresponding vector components.
-- Multiplication and division follow dimensional analysis. For example, `length * dimensionless` produces a length, and `length / length` produces a dimensionless ratio. CraftScript 0.1 supports only dimensionless, length, and angle result types; results with other dimensions are errors.
-- Division by zero is an evaluation error.
-- Vectors have exactly three components, and all components of a vector must have the same dimension. Vector addition and subtraction require vectors of the same dimension; scalar multiplication and division follow the dimensional rules below.
-- Lists are homogeneous. Geometry built-ins require lists of shapes where specified.
-- Comparison operators, conditionals, loops, and general functions are not part of the core.
+`name(prefix: String, index: Integer)` returns a deterministic string such as `"bracket_3"`, useful for unique occurrence names in comprehensions. `assembly(occurrences: List<Occurrence>)` preserves hierarchy. `rotation(axis: Vector3<Scalar>, angle: Angle)` normalizes a nonzero axis and follows the right-hand rule.
 
-## 8. Core built-in functions
+## 8. Coordinate system and primitives
 
-All geometry function arguments use the `name: value` form. Positional arguments are reserved for possible future extensions and are invalid for these built-ins in CraftScript 0.1.
+All coordinates use a right-handed system: X right, Y back, Z up. Angles are right-handed about their axis.
 
-| Function | Arguments | Result |
+| Call | Required arguments | Geometry |
 | --- | --- | --- |
-| `box` | `size: Vector3<Length>` | A box centered at the local origin |
-| `cylinder` | `radius: Length`, `height: Length` | A cylinder centered at the local origin, axis along local Z |
-| `sphere` | `radius: Length` | A sphere centered at the local origin |
-| `translate` | `shape: Shape`, `by: Vector3<Length>` | The shape moved by the vector |
-| `rotate` | `shape: Shape`, `axis: Vector3<Dimensionless>`, `angle: Angle` | The shape rotated around the local origin |
-| `union` | `shapes: List<Shape>` | The union of all input shapes |
-| `subtract` | `base: Shape`, `tools: List<Shape>` | The base with every tool subtracted |
-| `intersect` | `shapes: List<Shape>` | The intersection of all input shapes |
+| `box` | `size: Vector3<Length>` | Box centered at origin |
+| `cylinder` | `radius: Length`, `height: Length` | Cylinder centered at origin, axis Z, from `-height/2` to `+height/2` |
+| `sphere` | `radius: Length` | Sphere centered at origin |
+| `polygon` | `sides: Integer`, `circumradius: Length`, `height: Length` | Regular prism centered at origin, axis Z; one vertex on +X |
+| `cone` | `radius1: Length`, `radius2: Length`, `height: Length` | Frustum centered at origin, axis Z; radius1 at -Z |
+| `hole` | `diameter: Length`, `depth: Length`, optional `axis: Vector3<Scalar>` | Cylindrical cutting tool centered at origin along normalized axis |
 
-Additional rules:
+Dimensions must be positive; polygon sides must be at least three. `translate(shape, by)` and `rotate(shape, axis, angle)` return new shapes. `union(shapes)`, `intersect(shapes)`, and `subtract(base, tools)` require nonempty inputs where appropriate. Empty Boolean results and invalid kernel results are errors, never silent fallbacks.
 
-- Box size components, cylinder radius and height, and sphere radius must be greater than zero.
-- A rotation axis must be nonzero; implementations normalize it. Positive angles follow the right-hand rule.
-- `union` and `intersect` require at least one input shape. `subtract` requires at least one tool.
-- Boolean results may be empty or contain multiple bodies. An empty result is reported as a geometry evaluation error rather than silently replaced with another shape.
-- Transformations do not mutate their input shape.
+## 9. Profiles and solid construction
 
-Primitive placement is relative to each primitive's local origin. Use `translate` or `rotate` to place shapes explicitly.
+`profile(points: List<Vector2<Length>>, plane: xy | xz | yz, closed: Boolean = true)` creates a planar polyline. `xy` maps `(u,v)` to `(u,v,0)`, `xz` to `(u,0,v)`, and `yz` to `(0,u,v)`. Extrusion normals are +Z, -Y, and +X respectively. Profiles must be closed, non-self-intersecting, and have nonzero area.
 
-## 9. Evaluation and errors
+`extrude(profile: Profile, depth: Length, centered: Boolean = false)` extrudes along the profile normal. With `centered: false`, the profile lies at the start plane and extrusion ends at `depth`; with `true`, it spans `-depth/2` to `+depth/2`. Depth must be positive.
 
-A reference implementation should process a document in these phases:
+`revolve(profile: Profile, axis: Vector3<Scalar>, angle: Angle = 360 deg)` revolves around an axis through the origin in the profile plane. The axis must be nonzero and cannot cross the profile interior. Full and partial revolutions are supported.
 
-1. lex and parse into an abstract syntax tree;
-2. perform scope, name, arity, and type checks;
-3. evaluate parameters and immutable values in declaration order;
-4. send the resulting geometry request to a kernel adapter;
-5. report kernel-specific validity and export errors separately.
+`fillet(shape: Shape, radius: Length)` and `chamfer(shape: Shape, size: Length)` apply to all eligible edges. If an edge cannot be processed, the operation fails with a diagnostic; it does not silently return the original shape.
 
-Every diagnostic should include a source line and column, a stable machine-readable code, a human-readable message, and—where possible—the relevant source snippet. Implementations must not crash or execute host commands on malformed input.
+## 10. Threads
 
-Syntax validity does not guarantee that a CAD kernel can construct a valid solid. Likewise, a successful preview does not guarantee manufacturing suitability. Those checks remain separate.
+`thread` creates actual helical B-rep geometry, not cosmetic rings or texture:
 
-## 10. Safety and resource limits
+```craftscript
+let bolt_thread = thread(
+    nominal_diameter: 12 mm,
+    pitch: 1.75 mm,
+    length: 28 mm,
+    standard: iso_metric,
+    hand: right,
+    internal: false,
+    tolerance: "6g",
+    runout: 1.75 mm
+)
+```
 
-Because AI systems may generate CraftScript, implementations should impose documented limits on:
+Arguments are `nominal_diameter: Length`, `pitch: Length`, `length: Length`, `standard`, `hand`, `internal: Boolean`, `tolerance: String`, and `runout: Length`. The proposal reserves `iso_metric`, `iso_metric_fine`, `unified_unc`, and `unified_unf`, and `right`/`left` hands. The current reference backend implements only `iso_metric` and `iso_metric_fine`; other standards must be rejected rather than silently approximated.
 
-- source size and nesting depth;
-- expression and declaration counts;
-- list sizes and Boolean operand counts;
-- evaluation time and memory;
-- tessellation complexity;
-- output file size.
+The nominal threaded portion is centered on the Z axis and spans `-length/2` to `+length/2`. Runout extends beyond that interval at both ends. In the reference implementation, the triangular profile half-width is `(crest_radius - root_radius) / sqrt(3)`, and the complete envelope also includes that half-width beyond the helix endpoints. Callers must account for the complete envelope when placing a thread.
 
-These limits are implementation policy, not geometry semantics. Exceeding a limit must produce a controlled diagnostic.
+`internal: false` returns an external threaded solid including its core; `internal: true` returns a cutting tool for an internal thread. The ISO metric form uses the 60-degree basic profile with `H = sqrt(3) * pitch / 2`. The reference basic minor diameters are `D - 1.25 * H` for external threads and `D - 1.5 * H` for internal threads. Right-hand and left-hand helices have opposite lead.
 
-## 11. Versioning
+**Tolerance limitation:** the reference backend accepts the example strings `"6g"` and `"6H"` but does not apply ISO fundamental deviations or tolerance-grade tables. These strings are metadata for the examples, not a certification of standards compliance. A production implementation must either implement the applicable standard tables or reject tolerance-class claims explicitly. Generated geometry must be validated as a solid and reviewed against the selected standard before manufacturing use.
 
-The header version is `major.minor`. The initial proposal is `craftscript 0.1`.
+## 11. Gears
 
-- Minor versions may add backward-compatible constructs.
-- Major versions may change semantics or remove constructs.
-- Implementations must reject unsupported versions with a clear diagnostic.
-- A future stable language should use an explicit compatibility policy and migration guide.
+`gear(module: Length, teeth: Integer, thickness: Length, pressure_angle: Angle, helix_angle: Angle = 0 deg)` creates an external involute gear centered at the origin with axis Z and axial span `-thickness/2` to `+thickness/2`.
 
-## 12. Deferred extensions
+For a spur gear, pitch diameter is `module * teeth`, outside diameter is `module * (teeth + 2)`, and root diameter is `module * (teeth - 2.5)`. Tooth thickness at the pitch circle is half the circular pitch, `pi * module / 2`. The reference implementation constructs involute flanks from the base circle to the outside circle and joins them to a root cylinder. `helix_angle: 0 deg` is a spur gear; nonzero values request a helical gear, which the current reference backend rejects as unimplemented.
 
-The following are possibilities for later proposals, not features of CraftScript 0.1:
+Module, thickness, and tooth count must be positive. Bores, hubs, keyways, and shafts are separate editable operations. Gear geometry is not manufacturing-ready without profile, backlash, material, and tolerance review. The reference implementation approximates involute flanks with line segments; its faceted envelope can be slightly smaller than the nominal outside diameter, so implementations must report their approximation tolerance. Finishing operations such as chamfers can reduce the final envelope; dimensions must be checked on the resulting solid, not only on the input blank.
+## 12. Patterns
 
-- sketches, closed profiles, holes, and extrusion/revolution;
-- fillets, chamfers, and other kernel operations;
-- user-defined functions, loops, and conditionals;
-- linear, grid, and radial patterns;
-- assemblies, instances, and part relationships;
-- materials and physical properties;
-- technical drawings and annotations;
-- kernel-specific extension namespaces.
+`linear_pattern`, `grid_pattern`, and `radial_pattern` return `List<Occurrence>` and accept a `ComponentUse` plus layout parameters. Linear copies use `direction`, `spacing`, and `count`; grid copies use `rows`, `columns`, `row_spacing`, `column_spacing`, and `plane`; radial copies use `center`, `axis`, `radius`, `count`, `sweep`, and `start_angle`. Optional `at` and `rotate` define the base transform. Counts must be positive and axes nonzero. List comprehensions remain available for custom layouts.
 
-Sketch and assembly semantics need particular care because profile orientation, instance transforms, and dependency ordering affect reproducibility. They should not be added by implication.
+## 13. Drawings
 
-## 13. AI integration contract
+A drawing links to one component configuration:
 
-An AI integration should request CraftScript source, constrain generation to the selected language version and built-ins, and then run the normal parser and validator. It should not execute generated source directly.
+```craftscript
+drawing bracket_sheet(width: Length = 80 mm)
+    of mounting_bracket(width: width) {
+    sheet A3 landscape {
+        projection third_angle
+        title_block(title: "Bracket", drawing_number: "B-001", revision: "A")
+        view front(at: (20 mm, 20 mm), scale: 1:1, hidden_lines: true)
+        view top(at: relative_to(view: front))
+        view custom_iso(
+            direction: (1, -1, 1),
+            up: (0, 0, 1),
+            origin: (0 mm, 0 mm, 0 mm),
+            at: (180 mm, 20 mm),
+            scale: 1:2
+        )
+        dimension linear(
+            from: (0 mm, 0 mm, 0 mm),
+            to: (width, 0 mm, 0 mm),
+            in: front,
+            offset: 10 mm
+        )
+        dimension diameter(of: root.mounting_hole, in: front)
+        note "Deburr edges"(at: (10 mm, 10 mm), in: front)
+    }
+}
+```
 
-A useful integration boundary is a JSON response containing a language version and source string. The application should present the generated source for human review before geometry generation, export, or any manufacturing workflow.
+Drawing parameters configure both the root component and annotations. The root is `root`; part marks are `root.mark`, assembly marks use occurrence paths such as `root.left.hole`. Sheets support A0–A4, Letter, and Legal in portrait or landscape. Projection is `first_angle` or `third_angle`.
 
-## 14. Open design questions
+Standard views are `front`, `back`, `left`, `right`, `top`, `bottom`, and `iso`. Custom views require `direction`, `up`, `origin`, `at`, and `scale`, with optional `hidden_lines` and `crop`. `direction` points from the model toward the viewer; `up` is orthogonalized and must not be parallel. Views are orthographic. `at` is a sheet position in millimeters or `relative_to(view: view_name)` for projection-aware standard placement. Scale is `1:1`, `1:2`, `2:1`, etc.
 
-Before a stable specification is published, the project should decide:
+`section` accepts `of`, `plane_point`, `plane_normal`, `at`, and `scale`. `detail` accepts `of`, `center`, `radius`, `at`, and `scale`; these are drawing declarations, not `view` calls. View references cannot cycle.
 
-- the sketch/profile API and face orientation rules;
-- whether assemblies use explicit instances or nested part declarations;
-- how kernel-specific operations are namespaced;
-- whether unit-default declarations are useful enough to justify implicit typing;
-- how drawings reference model versions and views.
+Dimensions are `linear` (`from`, `to`, `in`, optional `offset`), `angle` (`vertex`, `from`, `to`, `in`), `diameter` (`of`, `in`), and `radius` (`of`, `in`). Feature references must exist and have the required axis/diameter/radius. Notes contain a string and named `at`/`in` arguments. Tolerances accept `of`, `type`, `value`, `datums`, `in`, and optional `material_condition`; referenced features must exist. PDF, SVG, and DXF are exporter outputs, not separate geometry definitions.
 
-Discussions can use the repository's **DSL proposal** issue template.
+## 14. Evaluation, diagnostics, and limits
 
+Evaluation resolves imports, parses, type-checks, evaluates immutable declarations and the selected component graph, generates B-reps, validates them, tessellates previews, and projects drawings. Diagnostics include source line/column, stable code, message, and snippet where possible. Syntax success does not imply solid or manufacturing validity.
 
+Implementations limit source size, nesting, declarations, list/pattern sizes, dependency depth, evaluation time/memory, tessellation, drawing annotations, and output size. Excess returns a controlled error.
 
+## 15. Versioning and AI boundary
+
+The current header is `craftscript 0.3`. Unsupported versions are rejected. Earlier 0.1/0.2 sketches are superseded; there is no compatibility promise because no implementation exists.
+
+AI integrations propose source only. Generated source follows the same parser, validator, resource limits, and human-review path as handwritten source. It must not directly modify files or trigger unreviewed manufacturing output.

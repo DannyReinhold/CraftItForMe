@@ -1,0 +1,36 @@
+# Drawing linked to the M12 bolt configuration.
+craftscript 0.3
+
+import "craftitfor.me/fasteners" version "1.0.0" as fasteners
+
+drawing m12_bolt_sheet(
+    length: Length = 40 mm
+) of fasteners.m12_hex_bolt(length: length, thread_length: 28 mm) {
+    sheet A4 landscape {
+        projection first_angle
+        title_block(
+            title: "M12 x 1.75 Hex Bolt",
+            drawing_number: "M12-BOLT-001",
+            revision: "A",
+            material: "Property class 8.8 steel"
+        )
+        view front(at: (25 mm, 25 mm), scale: 2:1, hidden_lines: true)
+        view right(at: relative_to(view: front), scale: 2:1)
+        detail thread_detail(
+            of: front,
+            center: (0 mm, 0 mm, 14 mm),
+            radius: 10 mm,
+            at: (150 mm, 40 mm),
+            scale: 5:1
+        )
+        dimension linear(
+            from: (0 mm, 0 mm, 0 mm),
+            to: (0 mm, 0 mm, length),
+            in: front
+        )
+        note "Thread: ISO M12 x 1.75-6g; modeled helical geometry"(
+            at: (15 mm, 15 mm),
+            in: front
+        )
+    }
+}

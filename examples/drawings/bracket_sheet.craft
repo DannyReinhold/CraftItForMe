@@ -1,0 +1,50 @@
+# A drawing linked to a specific bracket configuration.
+# Not yet executed by an implementation.
+craftscript 0.3
+
+import "mechanical/brackets" version "1.0.0" as brackets
+
+drawing bracket_sheet(
+    width: Length = 80 mm,
+    depth: Length = 60 mm
+) of brackets.mounting_bracket(width: width, depth: depth) {
+    sheet A3 landscape {
+        projection third_angle
+        title_block(
+            title: "Mounting bracket",
+            drawing_number: "MB-001",
+            revision: "A",
+            material: "S235"
+        )
+
+        view front(
+            at: (20 mm, 20 mm),
+            scale: 1:1,
+            hidden_lines: true
+        )
+        view top(at: relative_to(view: front))
+        view custom_iso(
+            direction: (1, -1, 1),
+            up: (0, 0, 1),
+            origin: (0 mm, 0 mm, 0 mm),
+            at: (180 mm, 20 mm),
+            scale: 1:2,
+            hidden_lines: true
+        )
+
+        dimension linear(
+            from: (0 mm, 0 mm, 0 mm),
+            to: (width, 0 mm, 0 mm),
+            in: front,
+            offset: 10 mm
+        )
+        dimension diameter(
+            of: root.mounting_hole,
+            in: front
+        )
+        note "Deburr edges"(
+            at: (10 mm, 10 mm),
+            in: front
+        )
+    }
+}

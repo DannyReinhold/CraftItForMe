@@ -1,4 +1,4 @@
-﻿---
+---
 name: DSL proposal
 about: Propose or discuss a CraftScript language change
 title: "[DSL]: "

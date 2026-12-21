@@ -1,8 +1,15 @@
-﻿# CraftItForMe
+# CraftItForMe source
 
-CraftItForMe is an open-source project for AI-assisted parametric CAD. See the [project README](../README.md) for the current status.
+The active application currently lives in `app/` and `scripts/`:
 
-The proposed language is called **CraftScript**. Its specification is a [draft proposal](../docs/dsl-proposal.md), not a stable or implemented standard.
+- `app/desktop.py` — Tkinter desktop UI
+- `app/viewer3d.py` — VTK preview
+- `app/services.py` — shared workspace and modeling services
+- `app/mcp_server.py` — optional MCP adapter
+- `scripts/craftscript.py` — CraftScript parser/evaluator
+- `scripts/cadquery_backend.py` — CadQuery geometry backend
+
+See the [project README](../README.md), [architecture](../docs/architecture.md), and [roadmap](../docs/plan.md).
 
 ## License
 

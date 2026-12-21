@@ -1,0 +1,97 @@
+; CraftScript 0.3 - simplified EBNF for the reference examples
+; NEWLINE terminates declarations outside (), [], and continued arguments.
+; Semantic typing, scoping, dependency, and geometry rules are additional.
+
+document          = header , { top_decl } , EOF ;
+header            = "craftscript" , "0.3" , NEWLINE ;
+top_decl          = library_decl | import_decl | const_decl
+                  | function_decl | component_decl | drawing_decl ;
+library_decl      = "library" , STRING , "version" , STRING , NEWLINE ;
+import_decl       = "import" , STRING , "version" , STRING , "as" , IDENT , NEWLINE ;
+const_decl        = "const" , IDENT , "=" , expression , NEWLINE ;
+
+parameter_list    = "(" , [parameter , {"," , parameter}] , ")" ;
+parameter         = IDENT , ":" , type , ["=" , expression] ;
+type              = "Integer" | "Scalar" | "Length" | "Angle"
+                  | "Boolean" | "String" | "Shape" | "Rotation"
+                  | "ComponentUse" | "Occurrence" | "Assembly"
+                  | "Feature" | "View" | "Profile"
+                  | "Vector2" , "<" , type , ">"
+                  | "Vector3" , "<" , type , ">"
+                  | "List" , "<" , type , ">" ;
+
+function_decl     = "function" , IDENT , parameter_list , "->" , type ,
+                    "{" , { function_item } , "return" , expression , "}" ;
+function_item     = const_decl | let_decl ;
+component_decl    = "component" , IDENT , parameter_list , "->" , component_kind ,
+                    "{" , { component_item } , output_decl , "}" ;
+component_kind    = "Part" | "Assembly" ;
+component_item    = let_decl | mark_decl ;
+let_decl          = "let" , IDENT , "=" , expression , NEWLINE ;
+mark_decl         = "mark" , IDENT , call_args , NEWLINE ;
+output_decl       = "output" , expression , NEWLINE ;
+
+drawing_decl      = "drawing" , IDENT , parameter_list , "of" , component_use ,
+                    "{" , { sheet_decl } , "}" ;
+sheet_decl        = "sheet" , sheet_size , orientation , "{" , { sheet_item } , "}" ;
+sheet_size        = "A4" | "A3" | "A2" | "A1" | "A0" | "Letter" | "Legal" ;
+orientation       = "portrait" | "landscape" ;
+sheet_item        = projection_decl | title_block_decl | view_decl
+                  | section_decl | detail_decl | dimension_decl
+                  | note_decl | tolerance_decl ;
+projection_decl   = "projection" , ("first_angle" | "third_angle") , NEWLINE ;
+title_block_decl  = "title_block" , call_args , NEWLINE ;
+view_decl         = "view" , IDENT , call_args , NEWLINE ;
+section_decl      = "section" , IDENT , call_args , NEWLINE ;
+detail_decl       = "detail" , IDENT , call_args , NEWLINE ;
+dimension_decl    = "dimension" , dimension_kind , call_args , NEWLINE ;
+dimension_kind    = "linear" | "diameter" | "radius" | "angle" ;
+note_decl         = "note" , STRING , call_args , NEWLINE ;
+tolerance_decl    = "tolerance" , call_args , NEWLINE ;
+
+expression        = conditional ;
+conditional       = "if" , expression , "then" , expression , "else" , expression
+                  | logical_or ;
+logical_or        = logical_and , { "or" , logical_and } ;
+logical_and       = comparison , { "and" , comparison } ;
+comparison        = sum , [ ("==" | "!=" | "<" | "<=" | ">" | ">=") , sum ] ;
+sum               = product , { ("+" | "-") , product } ;
+product           = unary , { ("*" | "/" | "%") , unary } ;
+unary             = [("+" | "-" | "not")] , primary ;
+primary           = NUMBER [unit] | RATIO | STRING | boolean | qualified_name
+                  | vector2 | vector | list | list_comprehension | call
+                  | "(" , expression , ")" ;
+boolean           = "true" | "false" ;
+qualified_name    = IDENT , {"." , IDENT} ;
+component_use     = qualified_name , call_args ;
+call              = qualified_name , call_args ;
+call_args         = "(" , [argument , {"," , argument}] , ")" ;
+argument          = IDENT , ":" , expression ;
+vector2           = "(" , expression , "," , expression , ")" ;
+vector            = "(" , expression , "," , expression , "," , expression , ")" ;
+list              = "[" , [expression , {"," , expression}] , "]" ;
+list_comprehension= "[" , expression , { comprehension_clause } , "]" ;
+comprehension_clause = "for" , IDENT , "in" , expression | "if" , expression ;
+
+NUMBER            = digit , {digit} , ["." , digit , {digit}] ,
+                    [("e" | "E") , ["+" | "-"] , digit , {digit}] ;
+RATIO             = NUMBER , ":" , NUMBER ;
+unit              = "mm" | "cm" | "m" | "in" | "deg" | "rad" ;
+STRING            = '"' , {STRING_CHAR} , '"' ;
+STRING_CHAR       = ? any character except quote, backslash, or newline ? ;
+IDENT             = letter , {letter | digit | "_"} ;
+digit             = "0" | "1" | "2" | "3" | "4" | "5"
+                  | "6" | "7" | "8" | "9" ;
+letter            = "A" | "B" | "C" | "D" | "E" | "F" | "G"
+                  | "H" | "I" | "J" | "K" | "L" | "M" | "N"
+                  | "O" | "P" | "Q" | "R" | "S" | "T" | "U"
+                  | "V" | "W" | "X" | "Y" | "Z"
+                  | "a" | "b" | "c" | "d" | "e" | "f" | "g"
+                  | "h" | "i" | "j" | "k" | "l" | "m" | "n"
+                  | "o" | "p" | "q" | "r" | "s" | "t" | "u"
+                  | "v" | "w" | "x" | "y" | "z" | "_" ;
+
+; Semantic constraints include unique names, valid scopes/imports, no dependency
+; cycles, typed parameters and named arguments, dimensional checks, positive
+; primitive dimensions, nonzero axes, valid drawing references, and homogeneous
+; lists/conditional branches. Built-in signatures are specified in dsl-proposal.md.
