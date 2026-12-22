@@ -15,7 +15,7 @@ component m12_hex_bolt(
     let thread_root_radius = thread_minor_radius - 0.08 * thread_pitch
     let thread_crest_radius = 6 mm - 0.05 * thread_pitch
     let thread_profile_half_width = (thread_crest_radius - thread_root_radius) / sqrt(value: 3)
-    let thread_placement = thread_length / 2 + thread_runout + thread_profile_half_width
+    let thread_placement = thread_length / 2 + thread_runout
     let shank_length = length - thread_length + 2 mm
     let shank = translate(
         shape: cylinder(radius: 6 mm, height: shank_length),

@@ -16,7 +16,7 @@ component bolt_nut_assembly(
     let nut = instance(
         of: fasteners.m12_hex_nut(thickness: 10.8 mm, across_flats: 19 mm),
         name: "nut",
-        at: (0 mm, 0 mm, grip_length + 5.4 mm),
+        at: (0 mm, 0 mm, grip_length - 0.75 mm),
         rotate: rotation(axis: (0, 0, 1), angle: nut_rotation)
     )
     let connection = assembly(occurrences: [bolt, nut])
