@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 import cadquery as cq
+from iso_thread import IsoThread
 
 from craftscript import CraftError, Value, Quantity, ComponentRef, Occurrence
 
@@ -278,45 +279,29 @@ class CadQueryBackend:
             raise CraftError("thread dimensions are invalid")
         if standard not in {"iso_metric", "iso_metric_fine"}:
             raise CraftError("this reference backend implements ISO metric threads only")
-        # The reference backend models the basic ISO 60-degree form. It does
-        # not claim to apply ISO tolerance-grade deviations: callers must not
-        # interpret a tolerance string as a certified manufactured thread.
         if tolerance.data not in {"6g", "6H"}:
             raise CraftError("reference backend accepts only the documented 6g/6H examples")
-        major_radius = diameter / 2
-        # ISO general-purpose metric thread: H = sqrt(3)/2*P. External basic
-        # minor diameter is D - 2*(5H/8), internal basic minor diameter is
-        # D - 2*(3H/4). These are diametral formulas, not radial constants.
         h = math.sqrt(3) * pitch / 2
-        minor_diameter = diameter - (1.25 * h if not internal else 1.5 * h)
-        minor_radius = minor_diameter / 2
+        minor_radius = (diameter - 1.25 * h) / 2
         if minor_radius <= 0:
             raise CraftError("thread minor diameter must be positive")
         height = length + 2 * runout
-        helix = cq.Wire.makeHelix(
-            pitch, height, major_radius,
-            cq.Vector(0, 0, -height / 2), cq.Vector(0, 0, 1),
-            lefthand=(hand == "left"),
-        )
-        # A 60-degree V ridge with a small root overlap for a robust Boolean.
-        # The axial half-width is P/4 at the root, giving a 60-degree included
-        # angle when the radial height is H/2; the crest is truncated slightly
-        # to avoid a knife edge and to represent a practical basic form.
-        root_radius = minor_radius - 0.08 * pitch
-        crest_radius = major_radius - 0.05 * pitch
-        radial_height = crest_radius - root_radius
-        half_width = radial_height / math.sqrt(3)
-        profile = (cq.Workplane("XZ")
-                   .moveTo(root_radius, -height / 2 - half_width)
-                   .lineTo(crest_radius, -height / 2)
-                   .lineTo(root_radius, -height / 2 + half_width)
-                   .close())
-        ridge = profile.sweep(helix, isFrenet=False).val()
+        finishes = ("fade", "fade") if runout > 0 else ("fade", "square")
+        ridge = IsoThread(
+            diameter, pitch, height, external=not internal, hand=hand,
+            end_finishes=finishes)
         if internal:
-            inner = cq.Solid.makeCylinder(minor_radius, height, cq.Vector(0, 0, -height / 2), cq.Vector(0, 0, 1))
-            return self.result(inner.fuse(ridge, tol=1e-6).clean())
-        core = cq.Solid.makeCylinder(minor_radius, length, cq.Vector(0, 0, -length / 2), cq.Vector(0, 0, 1))
-        return self.result(core.fuse(ridge, tol=1e-6).clean())
+            # The maintained external/internal ridges are complementary at
+            # half a pitch.  Convert to a plain shape before translating it.
+            ridge = cq.Shape.cast(ridge.wrapped).translate(cq.Vector(0, 0, pitch / 2))
+            tool = cq.Solid.makeCylinder(
+                diameter / 2, height, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1))
+            tool = tool.cut(ridge, tol=1e-6).clean()
+            return self.result(tool.translate(cq.Vector(0, 0, -height / 2)))
+        core = cq.Solid.makeCylinder(
+            minor_radius, height, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1))
+        shape = core.fuse(ridge, tol=1e-6).clean()
+        return self.result(shape.translate(cq.Vector(0, 0, -height / 2)))
 
     def enum(self, value: Value, allowed: set[str]) -> str:
         if value.kind != "enum" or value.data not in allowed:
